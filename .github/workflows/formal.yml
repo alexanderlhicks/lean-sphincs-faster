@@ -24,3 +24,4 @@ jobs:
           lake env lean scripts/CheckReferenceImports.lean
           lake env lean scripts/CheckFastImports.lean
           python3 scripts/check_runners.py --corpus Tests/RunnerCorpus.jsonl --max-rss-mib 128 --max-startup-ms 1000
+          python3 scripts/check_runners.py --corpus Tests/SigningSearches.jsonl

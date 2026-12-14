@@ -11,6 +11,8 @@ structure Operations (Key : Type) where
   verify : Bytes → Bytes → Bytes → Bool
   prepare : Bytes → Nat → Bytes × Key
   sign : Key → Bytes → Option Bytes
+  wotsCounter : Bytes → Nat → Nat → Nat → Bytes → Nat → Nat → Option (Nat × List Nat)
+  verifyTrace : Option (Bytes → Bytes → Bytes → Bool → Json) := none
 
 private def hexDigit (c : Char) : Except String Nat :=
   if '0' ≤ c && c ≤ '9' then pure (c.toNat - '0'.toNat)
@@ -29,7 +31,7 @@ where
     go rest ((16 * high + low).toUInt8 :: bytes)
   | _, _ => throw "odd hexadecimal string length"
 
-private def toHex (bytes : Bytes) : String :=
+def toHex (bytes : Bytes) : String :=
   let digit := fun n : Nat ↦ Char.ofNat (if n < 10 then 48 + n else 87 + n)
   String.ofList (bytes.flatMap fun x ↦ [digit (x.toNat / 16), digit (x.toNat % 16)])
 
@@ -58,6 +60,36 @@ private def request {Key : Type} (ops : Operations Key) (keys : Array Key) (line
     let message ← bytes input "message"
     let signature ← bytes input "signature"
     pure (toJson (ops.verify pk message signature), keys)
+  | "verifyTrace" =>
+    let some trace := ops.verifyTrace | throw "trace is available in the reference runner"
+    let pk ← bytes input "pk"
+    let message ← bytes input "message"
+    let signature ← bytes input "signature"
+    let full := (input.getObjValAs? Bool "full").toOption.getD false
+    pure (trace pk message signature full, keys)
+  | "randomizer" =>
+    let P ← bytes input "P"
+    let root ← bytes input "root"
+    let message ← bytes input "message"
+    let height ← input.getObjValAs? Nat "height"
+    let limit ← input.getObjValAs? Nat "limit"
+    let start ← input.getObjValAs? Nat "start"
+    let sk : SecretKey := ⟨[], P, [], root, height, [], []⟩
+    let result := Id.run (Gen.randomizer ops.hashes sk message limit start)
+    let encode := fun (R, index, indices) ↦
+      Json.mkObj [("R", toJson (toHex R)), ("index", toJson index), ("indices", toJson indices)]
+    pure (toJson (result.map encode), keys)
+  | "wotsCounter" =>
+    let P ← bytes input "P"
+    let message ← bytes input "message"
+    let layer ← input.getObjValAs? Nat "layer"
+    let tree ← input.getObjValAs? Nat "tree"
+    let leaf ← input.getObjValAs? Nat "leaf"
+    let limit ← input.getObjValAs? Nat "limit"
+    let start ← input.getObjValAs? Nat "start"
+    let result := ops.wotsCounter P layer tree leaf message limit start
+    let encode := fun (counter, digits) ↦ Json.mkObj [("counter", toJson counter), ("digits", toJson digits)]
+    pure (toJson (result.map encode), keys)
   | "prepare" =>
     let seed ← bytes input "seed"
     unless seed.length = 32 do throw "expected a 32-byte seed"

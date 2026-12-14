@@ -5,6 +5,7 @@ import argparse
 import json
 from pathlib import Path
 import random
+import re
 import shutil
 import statistics
 import subprocess
@@ -97,7 +98,15 @@ def check(runner: Path, cases, max_rss_mib, max_startup_ms):
     return [(request, response["ok"]) for (request, _), response in zip(cases, responses, strict=True)]
 
 
-def check_solidity(cases):
+class SolidityMismatch(RuntimeError):
+    def __init__(self, index):
+        super().__init__(f"Solidity disagreed on case {index}")
+        self.index = index
+
+
+def check_solidity(cases, quiet=False):
+    if not cases:
+        return
     evm = FORMAL.parent / "evm"
     with tempfile.TemporaryDirectory(prefix="leansphincs-solidity-") as stage:
         root = Path(stage)
@@ -119,8 +128,18 @@ def check_solidity(cases):
                 stream.write(message[:32] + message[32:].ljust(32, b"\0"))
                 stream.write(int(result).to_bytes(32, "big") + len(signature).to_bytes(32, "big") + signature)
                 count += 1
-        print(f"Solidity typed ABI differential verification on {count} cases", flush=True)
-        subprocess.run(["forge", "test", "--offline"], cwd=root, check=True)
+        if not quiet:
+            print(f"Solidity typed ABI differential verification on {count} cases", flush=True)
+        run = subprocess.run(["forge", "test", "--offline", "--color", "never"], cwd=root,
+                             capture_output=True, text=True)
+        if not quiet or run.returncode:
+            print(run.stdout, end="", flush=True)
+            print(run.stderr, end="", file=sys.stderr, flush=True)
+        if run.returncode:
+            match = re.search(r"Disagreement\((\d+)\)", run.stdout + run.stderr)
+            if match:
+                raise SolidityMismatch(int(match.group(1)))
+            run.check_returncode()
 
 
 def main():

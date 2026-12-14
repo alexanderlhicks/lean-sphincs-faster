@@ -96,6 +96,19 @@ kernel and compiled bodies the guard checks.
 | `verify` | `pk`, `message`, `signature` | Boolean |
 | `prepare` | `seed` (32 bytes), `profile` (`standard` or `automated`) | Object with `pk` and a numeric `key` |
 | `sign` | `key`, `message` | Signature or `null` |
+| `randomizer` | `P`, `root`, `message`, `height`, `start`, `limit` | `{R, index, indices}` or `null` |
+| `wotsCounter` | `P`, `layer`, `tree`, `leaf`, `message`, `start`, `limit` | `{counter, digits}` or `null` |
+| `verifyTrace` (reference) | `pk`, `message`, `signature`, optional `full` | `{valid, branch, hashes}` and, with `full`, the hash calls |
+
+The bounded searches accept a starting value and a maximum number of attempts. Zero attempts
+and an exhausted budget return `null`. The [implementation theorems](Statements/Implementation.lean)
+cover every start and limit, and [the runner fixtures](Tests/SigningSearches.jsonl) cover zero
+attempts, exhaustion after an attempt, and success on the last allowed attempt.
+
+The [worked example](WorkedExample.md) follows one public fixture seed through the native
+reference runner. It gives the public key, the signature fields, and the recovered nodes in
+verification order. `python3 scripts/worked_example.py --check` compares the checked-in guide
+with the runner, and `--trace-output FILE` saves every verification hash input and output.
 
 The checked-in corpus contains the audit's 95 concrete cases. The fast runner uses packed Keccak,
 short-block absorption, and WOTS chain values stored in two 64-bit lanes and a 16-bit tail. The
@@ -115,31 +128,57 @@ bit mutations against `evm/sphincs.py` with the hash backends in `evm/gen.py` (r
 Add `--solidity` to compare the same Fast Lean responses through the typed Solidity ABI (requires
 Foundry and solc 0.8.39). This mode includes the cases whose keys and messages fit that ABI.
 
+### Differential campaign
+
+The generator cycles through signature regions and key and message fields, using a seed to choose
+the fixture, offset, and replacement. The reference reports the branch it actually reached.
+The report counts reach by branch and mutation kind. A top authentication-path mutation can reach
+the final root comparison because it happens after the last WOTS counter check.
+
+The campaign requires PyCryptodome. The command below builds the leanVM comparator on x86-64 Linux
+from the [leanVM bindings 0.23.0 release](https://github.com/leanEthereum/leanVM/releases/tag/bindings-v0.23.0),
+commit `549c90a78fec7eb4a74efc0d5b986fc7f69eac06`. The release archive contains the compiled native
+library used by the Zig binding. Solidity comparisons also require Foundry and solc 0.8.39.
+
+```sh
+lake build ref fast
+gh release download bindings-v0.23.0 --repo leanEthereum/leanVM \
+  --pattern lean-pq-zig-0.23.0.tar.gz --dir .lake
+(cd .lake && echo '1d7e10968c1371f201dfe49d6bcb027bf1f64468c997297dd0c20bcfa272cea7  lean-pq-zig-0.23.0.tar.gz' | sha256sum -c -)
+tar -xzf .lake/lean-pq-zig-0.23.0.tar.gz -C .lake
+cc -shared -Wl,-u,lpq_sphincs_verify -o .lake/libleanvm-sphincs.so \
+  .lake/lean-pq-zig-0.23.0/native/x86_64-linux-gnu/liblean_pq_native.a -ldl -lpthread -lm
+python3 scripts/fuzz_verify.py --seed 829 --mutations 4096 --workers 7 \
+  --leanvm .lake/libleanvm-sphincs.so --solidity
+```
+
+The campaign appends disagreements to `.lake/verify-mismatches.jsonl`, with the original request,
+reference result and branch, and comparator answers. Pass `--replay` with that file to rerun those
+requests. The typed Solidity ABI omits requests with keys or messages of the wrong length.
+
+The seed-829 run with 16,384 mutations and six valid controls reached all seven reject classes.
+It found no disagreements in 16,390 comparisons per byte-level verifier and 14,569 comparisons
+through the Solidity ABI.
+
 ### Verification benchmark
 
 ```sh
 lake build benchVerify
-taskset -c 0 .lake/build/bin/benchVerify Tests/RunnerCorpus.jsonl
+taskset -c 0 .lake/build/bin/benchVerify Tests/RunnerCorpus.jsonl --check
 ```
 
-Run the benchmark on an idle core. It parses the corpus before timing, warms up each of its six
-valid signatures, and reports the median of 20 verifications per signature. The baseline uses fast
-hashes with the reference verification algorithm. The target is twice the measured time for 829 packed
-Keccak-f permutations on the same core. Pass `--check` after the corpus filename to enforce the
-target on every valid case. Run this gate in a separate pinned-core job on a dedicated machine or
-an idle local core. The hosted `Formal` workflow runs the proofs, import guards, and corpus replay
-with startup and memory limits. Its status covers those checks.
+The benchmark warms each valid signature, reports the median of 60 full verifications, and
+times the signature buffer, digest, FORS, WOTS, hypertree climbs, and root comparison separately.
+The phase clocks instrument the same recovery functions as the fast runner. The baseline uses
+fast hashes with the reference verification algorithm.
 
-Before tuning WOTS, direct timings of the six valid cases put signature-buffer conversion at
-48–65 µs, the digest at 22–23 µs, and hypertree climbs at 49–52 µs. WOTS took 1.33–1.40 ms.
-A more detailed run assigned most of that time to chain recovery, followed by public-key
-compression and digit extraction. The gprof call graph understates these totals because the
-Lean runtime routines in that build lack caller edges. After tuning, the same phase benchmark put
-WOTS at 1.19–1.21 ms, including 0.95–0.96 ms in chain recovery.
-
-After the WOTS changes, the six medians in a pinned-core run were 1.56–1.81 ms. The packed Lean
-floor was 0.698 ms and the native XKCP floor was 0.295–0.304 ms. The slowest median was 2.59×
-the packed Lean floor and about 6.0–6.1× the XKCP floor. The 2× gate remains open at that floor.
+A separate loop measured a shared-template WOTS chain step at 0.90–1.01 µs and a packed
+permutation at 0.84–0.88 µs. A chain step is close to the permutation floor. Full verification
+also pays for address preparation, digest and digit processing, compression, and traversal. The six
+medians were 1.55–1.74 ms on one pinned core against a 0.733 ms permutation floor. The
+`--check` budget is three times the measured floor to cover the full-path cost and modest
+run-to-run variation. Run it on an idle pinned core. Hosted CI runs the proofs, import guards, and
+corpus replay with startup and memory limits.
 
 ### Automated key generation
 

@@ -114,6 +114,16 @@ example {F : Type → Type} [Monad F] (hashes : Spec.Hashes F)
       Spec.Gen.verify hashes pk message signature :=
   Fast.driver_eq_reference hashes pk message signature
 
+example (key : Spec.SecretKey) (message : List UInt8) (limit start : Nat) :
+    Id.run (Spec.Gen.randomizer Fast.hashes key message limit start) =
+      Id.run (Spec.Gen.randomizer Implementation.referenceHashes key message limit start) :=
+  Implementation.randomizer_eq key message limit start
+
+example (P : List UInt8) (layer tree leaf : Nat) (message : List UInt8) (limit start : Nat) :
+    Fast.wotsCounter P layer tree leaf message limit start =
+      Id.run (Spec.Gen.wotsCounter Implementation.referenceHashes P layer tree leaf message limit start) :=
+  Implementation.wotsCounter_eq P layer tree leaf message limit start
+
 example (data : List UInt8) :
     simulateQ (Spec.Forward.forwardOnly Keccak.keccakF1600)
       (Spec.keccak256 data) = .ok (Id.run (Fast.hashes.keccak256 data)) :=

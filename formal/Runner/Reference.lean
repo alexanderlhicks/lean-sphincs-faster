@@ -1,4 +1,4 @@
-import Runner.Protocol
+import Runner.Reference.Trace
 
 open leanSphincs
 
@@ -6,4 +6,7 @@ def main : IO Unit :=
   Runner.run ⟨Spec.concreteHashes,
     fun pk msg sig ↦ Id.run (Spec.Gen.verify Spec.concreteHashes pk msg sig),
     fun seed height ↦ Id.run (Spec.Gen.keygen Spec.concreteHashes seed height),
-    fun key msg ↦ Id.run (Spec.Gen.sign Spec.concreteHashes key msg)⟩
+    fun key msg ↦ Id.run (Spec.Gen.sign Spec.concreteHashes key msg),
+    fun P layer tree leaf msg limit start ↦
+      Id.run (Spec.Gen.wotsCounter Spec.concreteHashes P layer tree leaf msg limit start),
+    some Runner.Reference.verifyTrace⟩

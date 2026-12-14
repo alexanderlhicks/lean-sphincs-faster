@@ -34,7 +34,7 @@ leanOptions = { warningAsError = true, autoImplicit = false, relaxedAutoImplicit
 
 [[lean_lib]]
 name = "Runner"
-globs = ["Runner.Protocol", "Runner.ImportPolicy"]
+globs = ["Runner.Protocol", "Runner.Reference.Trace", "Runner.ImportPolicy"]
 
 [[lean_exe]]
 name = "ref"

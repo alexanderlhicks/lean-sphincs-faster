@@ -111,6 +111,17 @@ theorem shake256_eq_reviewed (data : Bytes) (size : Nat) :
   rw [runner_hashes_eq, reference_hashes_eq]
   exact Forward.lifts_shake256 _ _ _
 
+theorem randomizer_eq (key : SecretKey) (message : Bytes) (limit start : Nat) :
+    Id.run (Gen.randomizer Fast.hashes key message limit start) =
+      Id.run (Gen.randomizer referenceHashes key message limit start) := by
+  rw [runner_hashes_eq]
+
+theorem wotsCounter_eq (P : Bytes) (layer tree leaf : Nat) (message : Bytes) (limit start : Nat) :
+    Fast.wotsCounter P layer tree leaf message limit start =
+      Id.run (Gen.wotsCounter referenceHashes P layer tree leaf message limit start) := by
+  rw [← runner_hashes_eq]
+  exact Fast.wotsCounter_eq P layer tree leaf message limit start
+
 /-- The fast verifier agrees, on arbitrary bytes, with the reviewed oracle spec at Keccak-f. -/
 theorem verify_eq_reviewed (pk m sig : Bytes) :
     simulateQ (leanSphincs.Spec.Forward.forwardOnly leanSphincs.Keccak.keccakF1600)
