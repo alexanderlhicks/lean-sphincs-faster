@@ -1,6 +1,6 @@
 name = "leansphincs"
 version = "0.1.0"
-defaultTargets = ["leanSphincs", "Checks", "Tests"]
+defaultTargets = ["leanSphincs", "Checks", "Tests", "ref", "fast"]
 
 [[require]]
 name = "VCVio"
@@ -16,8 +16,8 @@ rev = "f1e63c780de398fb62206dd5890f27e1ad64e0e6"
 # would reject it.
 [[lean_lib]]
 name = "leanSphincs"
-roots = ["leanSphincs", "Model", "Scheme", "Statements", "Proof"]
-globs = ["leanSphincs", "Model.+", "Scheme.+", "Statements.+", "Proof.+"]
+roots = ["leanSphincs", "Model", "Scheme", "Statements", "Proof", "Fast"]
+globs = ["leanSphincs", "Model.+", "Scheme.+", "Statements.+", "Proof.+", "Fast.+"]
 leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, weak.linter.unusedSectionVars = false, weak.linter.concreteInstances = false }
 
 # The two checks, with warnings as errors: a `sorry` in either fails the build.
@@ -31,3 +31,15 @@ leanOptions = { warningAsError = true, autoImplicit = false, relaxedAutoImplicit
 name = "Tests"
 globs = ["Tests.+"]
 leanOptions = { warningAsError = true, autoImplicit = false, relaxedAutoImplicit = false, pp.unicode.fun = true }
+
+[[lean_lib]]
+name = "Runner"
+globs = ["Runner.Protocol"]
+
+[[lean_exe]]
+name = "ref"
+root = "Runner.Reference"
+
+[[lean_exe]]
+name = "fast"
+root = "Runner.Fast"

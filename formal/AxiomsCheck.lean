@@ -43,6 +43,10 @@ an axiom other than `propext`, `Classical.choice` and `Quot.sound`: for instance
 #guard_msgs (whitespace := lax) in
 #print axioms leanSphincs.randomPermutationModelEquiv_prEvent
 
+/-- info: 'leanSphincs.Implementation.verify_eq_reviewed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms leanSphincs.Implementation.verify_eq_reviewed
+
 open Lean in
 run_cmd do
   let env ← getEnv
@@ -50,7 +54,7 @@ run_cmd do
   let mut bad : Array (Name × Name) := #[]
   for h : i in [0:env.header.moduleNames.size] do
     let m := env.header.moduleNames[i]
-    unless m == `leanSphincs || [`Model, `Scheme, `Statements, `Proof].contains m.getRoot do continue
+    unless m == `leanSphincs || [`Model, `Scheme, `Statements, `Proof, `Fast].contains m.getRoot do continue
     for name in env.header.moduleData[i]!.constNames do
       for axiomName in ← collectAxioms name do
         unless allowed.contains axiomName do bad := bad.push (name, axiomName)

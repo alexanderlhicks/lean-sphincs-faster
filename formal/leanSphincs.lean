@@ -362,10 +362,13 @@ public import Proof.Spec.CountVerify
 public import Proof.Spec.Counted
 public import Proof.Spec.Decode
 public import Proof.Spec.Eager
+public import Proof.Spec.Forward
+public import Proof.Spec.ForwardQueries
 public import Proof.Spec.LiftCount
 public import Proof.Spec.LiftRpm
 public import Proof.Spec.LiftSpec
 public import Proof.Spec.Main
+public import Proof.Spec.Migration
 public import Proof.Spec.SigningCost
 public import Proof.Spec.Transport
 public import Proof.Spec.Tries
@@ -416,6 +419,7 @@ public import Scheme.Shake
 public import Scheme.Spec
 public import Statements.Correctness
 public import Statements.Costs
+public import Statements.Implementation
 public import Statements.RandomPermutationModel
 public import Statements.Security
 
