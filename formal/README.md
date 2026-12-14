@@ -132,8 +132,11 @@ Foundry and solc 0.8.39). This mode includes the cases whose keys and messages f
 
 The generator cycles through signature regions and key and message fields, using a seed to choose
 the fixture, offset, and replacement. The reference reports the branch it actually reached.
-The report counts reach by branch and mutation kind. A top authentication-path mutation can reach
-the final root comparison because it happens after the last WOTS counter check.
+The report counts reach by branch and mutation kind. Generate a Markdown table with
+`--coverage-table FILE`. The top path is split into levels 0 through 9 and levels 10 through 17.
+A separate surrogate mutation uses only standard-profile fixtures, where those upper siblings
+stand in for pruned subtrees. Top-path changes can reach the final root comparison because the
+verifier reads them after its last WOTS counter check.
 
 The campaign requires PyCryptodome. The command below builds the leanVM comparator on x86-64 Linux
 from the [leanVM bindings 0.23.0 release](https://github.com/leanEthereum/leanVM/releases/tag/bindings-v0.23.0),
@@ -148,8 +151,9 @@ gh release download bindings-v0.23.0 --repo leanEthereum/leanVM \
 tar -xzf .lake/lean-pq-zig-0.23.0.tar.gz -C .lake
 cc -shared -Wl,-u,lpq_sphincs_verify -o .lake/libleanvm-sphincs.so \
   .lake/lean-pq-zig-0.23.0/native/x86_64-linux-gnu/liblean_pq_native.a -ldl -lpthread -lm
-python3 scripts/fuzz_verify.py --seed 829 --mutations 4096 --workers 7 \
-  --leanvm .lake/libleanvm-sphincs.so --solidity
+python3 scripts/fuzz_verify.py --seed 829 --mutations 16384 --workers 7 \
+  --leanvm .lake/libleanvm-sphincs.so --solidity \
+  --coverage-table Tests/VerificationCoverage.md
 ```
 
 The campaign appends disagreements to `.lake/verify-mismatches.jsonl`, with the original request,
@@ -157,8 +161,10 @@ reference result and branch, and comparator answers. Pass `--replay` with that f
 requests. The typed Solidity ABI omits requests with keys or messages of the wrong length.
 
 The seed-829 run with 16,384 mutations and six valid controls reached all seven reject classes.
-It found no disagreements in 16,390 comparisons per byte-level verifier and 14,569 comparisons
-through the Solidity ABI.
+It found no disagreements in 16,390 comparisons per byte-level verifier and 14,752 comparisons
+through the Solidity ABI. The [region-by-exit table](Tests/VerificationCoverage.md) records where
+each mutation proceeded, including 819 final-root rejections for each top-path half and for
+standard-profile surrogates.
 
 ### Verification benchmark
 
@@ -173,10 +179,11 @@ The phase clocks instrument the same recovery functions as the fast runner. The 
 fast hashes with the reference verification algorithm.
 
 A separate loop measured a shared-template WOTS chain step at 0.90–1.01 µs and a packed
-permutation at 0.84–0.88 µs. A chain step is close to the permutation floor. Full verification
-also pays for address preparation, digest and digit processing, compression, and traversal. The six
+permutation at 0.84–0.88 µs. At 0.95 µs for each of the 600 chain steps and 0.86 µs for each
+of the remaining 229 permutations, hashing accounts for roughly 0.77 ms. The six verification
 medians were 1.55–1.74 ms on one pinned core against a 0.733 ms permutation floor. The
-`--check` budget is three times the measured floor to cover the full-path cost and modest
+remaining 0.8–1.0 ms includes address preparation, digit handling, compression overhead, and
+traversal. The `--check` budget is three times the measured floor to cover the full-path cost and modest
 run-to-run variation. Run it on an idle pinned core. Hosted CI runs the proofs, import guards, and
 corpus replay with startup and memory limits.
 
@@ -184,9 +191,14 @@ corpus replay with startup and memory limits.
 
 For the automated profile, the leaf-generation tasks each cover one contiguous height-12
 subtree. The signer joins their leaves in index order and then builds the parent levels. The
-scheduled and manually dispatchable `Formal automated keygen` workflow uses four Lean worker
+scheduled and manually dispatchable `Formal automated keygen` workflow uses two Lean worker
 threads and compares the resulting public key with `Tests/AutomatedKeygen.jsonl`. That fixture
 contains the seed and public key from the independent cleanroom automated keygen run. Replay
-it with `LEAN_NUM_THREADS=4 python3 scripts/check_runners.py --fast-only --corpus Tests/AutomatedKeygen.jsonl`.
+it with `LEAN_NUM_THREADS=2 python3 scripts/check_runners.py --fast-only --corpus Tests/AutomatedKeygen.jsonl`.
+
+GitHub documents two vCPUs and 8 GB of RAM for private repositories using the standard Linux
+`ubuntu-latest` runner. Local fixture replays took 85 seconds on four pinned CPUs and 132 seconds
+on two pinned CPUs, with one Lean worker per CPU. Hosted timing depends on the hardware. The
+workflow retains its 30-minute timeout. [GitHub-hosted runner specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-private-repositories)
 
 Parts of the Keccak and permutation models are adapted from leanVM's `formal/`.

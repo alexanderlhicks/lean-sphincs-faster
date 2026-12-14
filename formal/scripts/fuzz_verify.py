@@ -18,7 +18,7 @@ from gen import A, K, LAYERS, N, V, sphincs
 
 
 FIELDS = ("pk", "message", "signature")
-BRANCHES = {"accept", "pkLength", "messageLength", "signatureLength", "digits0", "digits1", "digits2", "root"}
+BRANCHES = ("pkLength", "messageLength", "signatureLength", "digits0", "digits1", "digits2", "root", "accept")
 
 
 def regions():
@@ -43,15 +43,24 @@ def regions():
         ranges.extend([
             (f"counter{layer}", "signature", offset, offset + 4),
             (f"chain{layer}", "signature", offset + 4, path),
-            (f"path{layer}", "signature", path, path + height * N),
         ])
+        if layer == len(LAYERS) - 1:
+            upper = path + sphincs.STANDARD * N
+            ranges.extend([
+                ("topPathLow", "signature", path, upper),
+                ("topPathHigh", "signature", upper, path + height * N),
+            ])
+        else:
+            ranges.append((f"path{layer}", "signature", path, path + height * N))
         offset = path + height * N
     assert offset == sphincs.SIG
     return ranges
 
 
 def mutations(corpus, rng, count):
-    bases = [row["request"] for row in corpus if row["request"]["op"] == "verify" and row["expected"] is True]
+    valid = [row for row in corpus if row["request"]["op"] == "verify" and row["expected"] is True]
+    bases = [row["request"] for row in valid]
+    standard = [row["request"] for row in valid if row.get("profile") == "standard"]
     if not bases:
         raise ValueError("the corpus needs a valid signature")
     for base in bases:
@@ -59,13 +68,15 @@ def mutations(corpus, rng, count):
     by_kind = {}
     for kind, field, lo, hi in regions():
         by_kind.setdefault(kind, []).append((field, lo, hi))
+    if standard:
+        by_kind["surrogate"] = by_kind["topPathHigh"]
     kinds = list(by_kind)
     for i in range(count):
         if i % len(kinds) == 0:
             rng.shuffle(kinds)
         kind = kinds[i % len(kinds)]
         field, lo, hi = rng.choice(by_kind[kind])
-        request = rng.choice(bases).copy()
+        request = rng.choice(standard if kind == "surrogate" else bases).copy()
         data = bytearray.fromhex(request[field])
         if lo is None:
             if rng.randrange(2):
@@ -127,6 +138,26 @@ def replay_cases(path):
             yield row.get("mutation", "replay"), row["request"]
 
 
+def write_coverage_table(path, by_kind):
+    kinds = sorted({kind for kind, _ in by_kind})
+    branches = [*BRANCHES, *sorted({branch for _, branch in by_kind} - set(BRANCHES))]
+    lines = [
+        "# Verification regions and observed exits", "",
+        "Rows identify the region changed. Columns count the exit reported by the reference runner.",
+        "The surrogate row uses only standard-profile fixtures. The high top-path row uses any fixture.", "",
+        "| Region | " + " | ".join(branches) + " | Total |",
+        "| --- | " + " | ".join(["---:"] * (len(branches) + 1)) + " |",
+    ]
+    totals = [0] * len(branches)
+    for kind in kinds:
+        counts = [by_kind[kind, branch] for branch in branches]
+        lines.append("| " + " | ".join(map(str, [kind, *counts, sum(counts)])) + " |")
+        totals = [total + count for total, count in zip(totals, counts, strict=True)]
+    lines.append("| **Total** | " + " | ".join(map(str, [*totals, sum(totals)])) + " |")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corpus", type=Path, default=FORMAL / "Tests/RunnerCorpus.jsonl")
@@ -135,6 +166,7 @@ def main():
     parser.add_argument("--mutations", type=int, default=4096)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--mismatches", type=Path, default=FORMAL / ".lake/verify-mismatches.jsonl")
+    parser.add_argument("--coverage-table", type=Path, help="write the mutation-by-exit Markdown table")
     parser.add_argument("--leanvm", type=Path, help="shared library linked from leanVM bindings 0.23.0")
     parser.add_argument("--solidity", action="store_true")
     args = parser.parse_args()
@@ -183,9 +215,11 @@ def main():
         "mutation_branches": {f"{kind}/{branch}": count for (kind, branch), count in sorted(by_kind.items())},
         "comparisons": dict(sorted(comparisons.items())), "mismatches": failures,
     }, indent=2))
-    if unexpected := branches.keys() - BRANCHES:
+    if args.coverage_table:
+        write_coverage_table(args.coverage_table, by_kind)
+    if unexpected := branches.keys() - set(BRANCHES):
         raise SystemExit(f"unrecognized reference branches: {', '.join(sorted(unexpected))}")
-    if not args.replay and args.mutations >= 256 and (missing := BRANCHES - branches.keys()):
+    if not args.replay and args.mutations >= 256 and (missing := set(BRANCHES) - branches.keys()):
         raise SystemExit(f"unreached branches: {', '.join(sorted(missing))}")
     if failures:
         raise SystemExit(f"mismatches saved to {args.mismatches}")
