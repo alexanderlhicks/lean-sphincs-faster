@@ -93,31 +93,41 @@ example (pk message signature : List UInt8) :
   Implementation.verify_eq_reviewed pk message signature
 
 example (pk message signature : List UInt8) :
-    Reference.Gen.verify Fast.hashes pk message signature =
-      Reference.Gen.verify Implementation.referenceHashes pk message signature :=
+    Fast.verify pk message signature =
+      Id.run (Spec.Gen.verify Implementation.referenceHashes pk message signature) :=
   Implementation.verify_eq pk message signature
 
 example (pk message signature : List UInt8) :
-    Reference.Gen.verify Implementation.referenceHashes pk message signature =
+    Spec.Gen.verify Implementation.referenceHashes pk message signature =
       Spec.Gen.verify (Spec.Forward.hashesOf Keccak.keccakF1600) pk message signature :=
-  Implementation.reference_verify_migration pk message signature
+  congrArg (fun hashes ↦ Spec.Gen.verify hashes pk message signature) Implementation.reference_hashes_eq
 
 example (f : Model.KeccakState → Model.KeccakState) (pk message signature : List UInt8) :
     simulateQ (Spec.Forward.forwardOnly f) (Spec.verify pk message signature) =
       .ok (Id.run (Spec.Gen.verify (Spec.Forward.hashesOf f) pk message signature)) :=
-  Spec.Forward.simulateQ_verify f pk message signature
+  Implementation.simulateQ_verify f pk message signature
+
+example (f : Model.KeccakState → Model.KeccakState) (seed : List UInt8) (height : Nat) :
+    simulateQ (Spec.Forward.forwardOnly f) (Spec.keygen seed height) =
+      .ok (Id.run (Spec.Gen.keygen (Spec.Forward.hashesOf f) seed height)) :=
+  Implementation.simulateQ_keygen f seed height
+
+example (f : Model.KeccakState → Model.KeccakState) (key : Spec.SecretKey) (message : List UInt8) :
+    simulateQ (Spec.Forward.forwardOnly f) (Spec.sign key message) =
+      .ok (Id.run (Spec.Gen.sign (Spec.Forward.hashesOf f) key message)) :=
+  Implementation.simulateQ_sign f key message
 
 example (seed : List UInt8) (height : Nat) :
     OracleComp.AllQueriesSatisfy (Spec.keygen seed height) Spec.ForwardQueries.IsForward :=
-  Spec.ForwardQueries.keygen_only_forward seed height
+  Implementation.keygen_only_forward seed height
 
 example (key : Spec.SecretKey) (message : List UInt8) :
     OracleComp.AllQueriesSatisfy (Spec.sign key message) Spec.ForwardQueries.IsForward :=
-  Spec.ForwardQueries.sign_only_forward key message
+  Implementation.sign_only_forward key message
 
 example (pk message signature : List UInt8) :
     OracleComp.AllQueriesSatisfy (Spec.verify pk message signature) Spec.ForwardQueries.IsForward :=
-  Spec.ForwardQueries.verify_only_forward pk message signature
+  Implementation.verify_only_forward pk message signature
 
 end Implementation
 
@@ -210,11 +220,13 @@ example : @leanSphincs.ShakeRead.bytes leanSphincs.automatedUsersKey .surrogates
 Every definition of `Model/`, first the random permutation model (`Model/RandomPermutationModel.lean`). -/
 
 /--
-info: @[reducible] def leanSphincs.Model.KeccakState : Type :=
+info: @[reducible] def leanSphincs.KeccakState : Type :=
 Vector UInt64 25
 -/
 #guard_msgs (whitespace := lax) in
-#print leanSphincs.Model.KeccakState
+#print leanSphincs.KeccakState
+
+example : leanSphincs.Model.KeccakState = leanSphincs.KeccakState := rfl
 
 /--
 info: inductive leanSphincs.Model.PermutationQuery : Type → Type

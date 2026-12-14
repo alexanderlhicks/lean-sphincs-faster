@@ -141,7 +141,7 @@ theorem liftsC_merkle {node : ℕ → ℕ → Bytes → Perm Bytes} {node' : ℕ
       LiftsC σ (merkle node height leaves) (Gen.merkle node' height leaves)
   | 0, _ => LiftsC.of_pure _
   | height + 1, leaves => by
-    rw [merkle, Gen.merkle]
+    simp only [merkle, Gen.merkle]
     exact (liftsC_merkle h height leaves).bind fun _ ↦
       (LiftsC.mapM (fun _ ↦ h _ _ _) _).bind fun _ ↦ LiftsC.of_pure _
 
@@ -177,7 +177,7 @@ theorem liftsC_wotsCounter (P : Bytes) (layer tree leaf : ℕ) (M : Bytes) : ∀
       (Gen.wotsCounter (counted (hashesOf σ)) P layer tree leaf M attempts c)
   | 0, _ => LiftsC.of_pure _
   | attempts + 1, c => by
-    rw [wotsCounter, Gen.wotsCounter]
+    simp only [wotsCounter, Gen.wotsCounter]
     exact (liftsC_digits σ _ _ _ _ _ _).bind fun _ ↦
       LiftsC.ite (LiftsC.of_pure _) (liftsC_wotsCounter P layer tree leaf M attempts (c + 1))
 
@@ -244,7 +244,7 @@ theorem liftsC_randomizer (sk : SecretKey) (m : Bytes) : ∀ attempts R : ℕ,
     LiftsC σ (randomizer sk m attempts R) (Gen.randomizer (counted (hashesOf σ)) sk m attempts R)
   | 0, _ => LiftsC.of_pure _
   | attempts + 1, R => by
-    rw [randomizer, Gen.randomizer]
+    simp only [randomizer, Gen.randomizer]
     exact (liftsC_digest σ _ _ _ _).bind fun ⟨_, _⟩ ↦
       LiftsC.ite (LiftsC.of_pure _) (liftsC_randomizer sk m attempts _)
 

@@ -17,8 +17,10 @@ jobs:
           lake-package-directory: formal
           auto-config: false
           build: true
-      - name: Check executable imports and replay the runner smoke corpus
+          use-mathlib-cache: true
+      - name: Check executable imports and replay the runner corpus
         working-directory: formal
         run: |
           lake env lean scripts/CheckReferenceImports.lean
-          python3 scripts/check_runners.py
+          lake env lean scripts/CheckFastImports.lean
+          python3 scripts/check_runners.py --corpus Tests/RunnerCorpus.jsonl --max-rss-mib 128 --max-startup-ms 1000

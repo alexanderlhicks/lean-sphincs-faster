@@ -4,7 +4,7 @@ public import Fast.Keccak
 
 @[expose] public section
 
-open leanSphincs.Reference
+open leanSphincs
 namespace FastKeccak
 
 set_option maxHeartbeats 4000000

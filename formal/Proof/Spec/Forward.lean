@@ -1,6 +1,6 @@
 module
 
-public import Proof.Spec.Twin
+public import Scheme.Spec
 
 @[expose] public section
 
@@ -129,7 +129,7 @@ theorem lifts_shake256 (data : Bytes) (length : ℕ) :
     Lifts σ (shake256 data length) ((hashesOf σ).shake256 data length) :=
   (Lifts.shake256With Lifts.queryPermutation data length).map Vector.toList
 
-/-! ### The scheme, function by function: each returns the value of its twin over `hashesOf σ` -/
+/-! ### The scheme, function by function: each returns the value over `hashesOf σ` -/
 
 theorem lifts_th (P address x : Bytes) :
     Lifts σ (th P address x) (Gen.th (hashesOf σ) P address x) :=
@@ -145,7 +145,7 @@ theorem lifts_merkle {node : ℕ → ℕ → Bytes → Perm Bytes} {node' : ℕ 
       Lifts σ (merkle node height leaves) (Gen.merkle node' height leaves)
   | 0, _ => Lifts.of_pure _
   | height + 1, leaves => by
-    rw [merkle, Gen.merkle]
+    simp only [merkle, Gen.merkle]
     exact (lifts_merkle h height leaves).bind fun _ ↦
       (Lifts.mapM (fun _ ↦ h _ _ _) _).bind fun _ ↦ Lifts.of_pure _
 
@@ -180,7 +180,7 @@ theorem lifts_wotsCounter (P : Bytes) (layer tree leaf : ℕ) (M : Bytes) : ∀ 
       (Gen.wotsCounter (hashesOf σ) P layer tree leaf M attempts c)
   | 0, _ => Lifts.of_pure _
   | attempts + 1, c => by
-    rw [wotsCounter, Gen.wotsCounter]
+    simp only [wotsCounter, Gen.wotsCounter]
     exact (lifts_digits σ _ _ _ _ _ _).bind fun _ ↦
       Lifts.ite (Lifts.of_pure _) (lifts_wotsCounter P layer tree leaf M attempts (c + 1))
 
@@ -243,7 +243,7 @@ theorem lifts_randomizer (sk : SecretKey) (m : Bytes) : ∀ attempts R : ℕ,
     Lifts σ (randomizer sk m attempts R) (Gen.randomizer (hashesOf σ) sk m attempts R)
   | 0, _ => Lifts.of_pure _
   | attempts + 1, R => by
-    rw [randomizer, Gen.randomizer]
+    simp only [randomizer, Gen.randomizer]
     exact (lifts_digest σ _ _ _ _).bind fun ⟨_, _⟩ ↦
       Lifts.ite (Lifts.of_pure _) (lifts_randomizer sk m attempts _)
 
@@ -309,20 +309,5 @@ theorem lifts_verify (pk m sig : Bytes) :
               | some _ => Lifts.of_pure _
 
 end Scheme
-
-/-! ### The three algorithms -/
-
-theorem simulateQ_keygen (σ : KeccakState → KeccakState) (S : Bytes) (b : ℕ) :
-    simulateQ (forwardOnly σ) (keygen S b) = pure (Id.run (Gen.keygen (hashesOf σ) S b)) :=
-  lifts_keygen σ S b
-
-theorem simulateQ_sign (σ : KeccakState → KeccakState) (sk : SecretKey) (m : Bytes) :
-    simulateQ (forwardOnly σ) (sign sk m) = pure (Id.run (Gen.sign (hashesOf σ) sk m)) :=
-  lifts_sign σ sk m
-
-theorem simulateQ_verify (σ : KeccakState → KeccakState) (pk m sig : Bytes) :
-    simulateQ (forwardOnly σ) (verify pk m sig) =
-      pure (Id.run (Gen.verify (hashesOf σ) pk m sig)) :=
-  lifts_verify σ pk m sig
 
 end leanSphincs.Spec.Forward

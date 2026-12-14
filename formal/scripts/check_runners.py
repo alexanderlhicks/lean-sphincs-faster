@@ -4,8 +4,12 @@
 import argparse
 import json
 from pathlib import Path
+import random
+import shutil
 import statistics
 import subprocess
+import sys
+import tempfile
 import time
 
 
@@ -43,7 +47,29 @@ def corpus_cases(cases_path: Path, expected_path: Path):
     return cases
 
 
-def check(runner: Path, cases):
+def python_verification_cases(cases, mutations, seed):
+    sys.path.insert(0, str(FORMAL.parent / "evm"))
+    import gen
+
+    requests = [request for request, _ in cases if request["op"] == "verify"]
+    valid = [request for request, expected in cases if request["op"] == "verify" and expected is True]
+    if not valid:
+        raise ValueError("a corpus with at least one valid signature is required for mutations")
+    rng = random.Random(seed)
+    fields = ("pk", "message", "signature")
+    for idx in range(mutations):
+        request = valid[idx % len(valid)].copy()
+        field = rng.choice(fields)
+        data = bytearray.fromhex(request[field])
+        index = rng.randrange(len(data))
+        data[index] ^= 1 << rng.randrange(8)
+        request[field] = data.hex()
+        requests.append(request)
+    return [(request, gen.sphincs.verify(*(bytes.fromhex(request[field]) for field in fields)))
+            for request in requests]
+
+
+def check(runner: Path, cases, max_rss_mib, max_startup_ms):
     payload = "".join(json.dumps(request) + "\n" for request, _ in cases)
     run = subprocess.run(
         ["/usr/bin/time", "-f", "%M", str(runner)],
@@ -58,22 +84,76 @@ def check(runner: Path, cases):
         start = time.perf_counter_ns()
         subprocess.run([runner], input=b"", check=True, stdout=subprocess.DEVNULL)
         startup_ms.append((time.perf_counter_ns() - start) / 1e6)
-    print(
-        f"{runner.name}: {len(cases)} matches, peak corpus RSS {run.stderr.strip()} KiB, "
-        f"median fresh process startup {statistics.median(startup_ms):.2f} ms"
-    )
+    rss_kib = int(run.stderr.strip())
+    median_ms = statistics.median(startup_ms)
+    print(f"{runner.name}: {len(cases)} matches, peak corpus RSS {rss_kib} KiB, "
+          f"median fresh process startup {median_ms:.2f} ms")
+    if max_rss_mib is not None and rss_kib > max_rss_mib * 1024:
+        raise ValueError(f"{runner.name}: peak RSS exceeded {max_rss_mib} MiB")
+    if max_startup_ms is not None and median_ms > max_startup_ms:
+        raise ValueError(f"{runner.name}: median startup exceeded {max_startup_ms} ms")
+    return [(request, response["ok"]) for (request, _), response in zip(cases, responses, strict=True)]
+
+
+def check_solidity(cases):
+    evm = FORMAL.parent / "evm"
+    with tempfile.TemporaryDirectory(prefix="leansphincs-solidity-") as stage:
+        root = Path(stage)
+        for folder in ("src", "test", "cache"):
+            (root / folder).mkdir()
+        shutil.copyfile(evm / "foundry.toml", root / "foundry.toml")
+        shutil.copyfile(evm / "src/LeanSphincs.sol", root / "src/LeanSphincs.sol")
+        shutil.copyfile(FORMAL / "scripts/RunnerDifferential.t.sol", root / "test/RunnerDifferential.t.sol")
+        count = 0
+        with (root / "cache/differential.bin").open("wb") as stream:
+            for request, result in cases:
+                if request["op"] != "verify":
+                    continue
+                pk, message, signature = (bytes.fromhex(request[field]) for field in ("pk", "message", "signature"))
+                # The typed Solidity ABI always represents a 36-byte key and message.
+                if len(pk) != 36 or len(message) != 36:
+                    continue
+                stream.write(pk[:18].ljust(32, b"\0") + pk[18:].ljust(32, b"\0"))
+                stream.write(message[:32] + message[32:].ljust(32, b"\0"))
+                stream.write(int(result).to_bytes(32, "big") + len(signature).to_bytes(32, "big") + signature)
+                count += 1
+        print(f"Solidity typed ABI differential verification on {count} cases", flush=True)
+        subprocess.run(["forge", "test", "--offline"], cwd=root, check=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--corpus", type=Path, help="JSON-lines file of requests and expected responses")
     parser.add_argument("--cases", type=Path)
     parser.add_argument("--expected", type=Path)
+    parser.add_argument("--max-rss-mib", type=float)
+    parser.add_argument("--max-startup-ms", type=float)
+    parser.add_argument("--python-mutations", type=int, default=0,
+                        help="compare Fast Lean with sphincs.py, adding this many seeded bit mutations")
+    parser.add_argument("--seed", type=int, default=829, help="seed for bit mutations")
+    parser.add_argument("--solidity", action="store_true", help="compare Fast Lean with the typed Solidity verifier")
     args = parser.parse_args()
     if (args.cases is None) != (args.expected is None):
         parser.error("--cases and --expected must be supplied together")
-    cases = smoke_cases() if args.cases is None else corpus_cases(args.cases, args.expected)
-    for name in ("ref", "fast"):
-        check(BIN / name, cases)
+    if args.corpus is not None and args.cases is not None:
+        parser.error("--corpus and --cases are alternative input formats")
+    if args.python_mutations < 0:
+        parser.error("--python-mutations must be nonnegative")
+    if args.corpus is not None:
+        entries = [json.loads(line) for line in args.corpus.read_text().splitlines()]
+        cases = [(entry["request"], entry["expected"]) for entry in entries]
+    elif args.cases is not None:
+        cases = corpus_cases(args.cases, args.expected)
+    else:
+        cases = smoke_cases()
+    check(BIN / "ref", cases, args.max_rss_mib, args.max_startup_ms)
+    fast_cases = check(BIN / "fast", cases, args.max_rss_mib, args.max_startup_ms)
+    if args.python_mutations:
+        differential = python_verification_cases(cases, args.python_mutations, args.seed)
+        print(f"sphincs.py differential verification with {args.python_mutations} mutations and seed {args.seed}")
+        fast_cases = check(BIN / "fast", differential, args.max_rss_mib, args.max_startup_ms)
+    if args.solidity:
+        check_solidity(fast_cases)
 
 
 if __name__ == "__main__":

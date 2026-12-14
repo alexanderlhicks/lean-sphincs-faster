@@ -1,6 +1,6 @@
 module
 
-public import Proof.Spec.Codec
+public import Proof.Spec.BridgeKeygen
 import all Batteries.Data.List.Basic
 
 @[expose] public section
@@ -338,7 +338,8 @@ theorem sign_adrs_treeFields (typ : ℕ) (lay : Layer) (tree : TreeIndex) (keypa
 theorem sign_secrets_bridge (hH : Agree H T) (P S address : Bytes) (count : ℕ) (hc : count ≤ 1024) :
     Gen.secrets H P S count address =
       (List.range count).map fun i ↦ bytesLE hashBytes (secretOf i (T (P ++ address ++ S))) := by
-  show (H.shake256 (P ++ address ++ S) (count * 18)).toChunks 18 = _
+  show chunks (H.shake256 (P ++ address ++ S) (count * 18)) 18 = _
+  rw [chunks_eq_toChunks]
   have hsb := sign_shakeBytes
   rw [hH.shake _ _ (by omega), sign_toChunks_eq 18 (by omega) count _ (by simp; omega)]
   refine List.map_congr_left fun i hi ↦ ?_

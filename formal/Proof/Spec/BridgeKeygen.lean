@@ -54,6 +54,21 @@ theorem toChunks_eq_cons {α : Type} (n : ℕ) (hn : 0 < n) (l : List α) (hl : 
     · simp
     · exact Nat.succ_ne_zero k
 
+theorem chunks_eq_toChunks {α : Type} (xs : List α) (n : Nat) :
+    chunks xs n = xs.toChunks n := by
+  match xs, n with
+  | [], n => simp [chunks, List.toChunks]
+  | x :: tail, 0 => simp [chunks, List.toChunks]
+  | x :: tail, n + 1 =>
+    have h := leanSphincs.Spec.toChunks_eq_cons (n + 1) (Nat.succ_pos n) (x :: tail) (by simp)
+    rw [h, chunks]
+    simp only [List.take_succ_cons, List.drop_succ_cons]
+    rw [chunks_eq_toChunks (tail.drop n) (n + 1)]
+termination_by xs.length
+decreasing_by
+  simp only [List.length_drop, List.length_cons]
+  exact Nat.lt_succ_of_le (Nat.sub_le _ _)
+
 /-- A list of `c` chunks of `n` elements in chunks. -/
 theorem toChunks_mul {α : Type} (n : ℕ) (hn : 0 < n) : ∀ (c : ℕ) (l : List α), l.length = c * n →
     l.toChunks n = (List.range c).map fun i ↦ (l.drop (i * n)).take n
@@ -221,7 +236,7 @@ theorem secrets_bridge (hH : HashesAgree H f T) (par : PublicParameter) (d : Key
         bytesLE hashBytes (secretOf i (T (keygenHashInput par d seed))) := by
   have hN : N = hashBytes := hashBytes_eq.symm
   show chunks (H.shake256 (keygenHashInput par d seed) (count * N)) N = _
-  rw [hN, hH.2 _ _ hcount, chunks, toChunks_mul hashBytes (by rw [hashBytes_eq]; omega) count _
+  rw [hN, hH.2 _ _ hcount, chunks_eq_toChunks, toChunks_mul hashBytes (by rw [hashBytes_eq]; omega) count _
     (by rw [List.length_take, bytesLE_length]; omega)]
   refine List.map_congr_left fun i hi ↦ ?_
   have hi' : i < count := List.mem_range.mp hi

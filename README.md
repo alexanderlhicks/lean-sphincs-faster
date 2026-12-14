@@ -22,8 +22,9 @@ A stateless hash-based signature scheme for Ethereum, with a Lean 4 proof of its
 
 | Task                       | Read                                                           |
 | -------------------------- | -------------------------------------------------------------- |
-| Implement the scheme       | [formal/Scheme/Spec.lean](formal/Scheme/Spec.lean) (normative) |
+| Implement the scheme       | [formal/Scheme/Core/Reference.lean](formal/Scheme/Core/Reference.lean) (normative) |
 | Check the security claims  | [formal/README.md](formal/README.md)                           |
+| Replay a corpus in Lean    | [Native runners](formal/README.md#native-runners)              |
 | Verify signatures on chain | [evm/README.md](evm/README.md) (reference verifier)            |
 | Produce signatures         | [evm/sphincs.py](evm/sphincs.py) (Python reference signer)     |
 

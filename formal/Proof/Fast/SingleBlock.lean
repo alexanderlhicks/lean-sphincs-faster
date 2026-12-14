@@ -4,7 +4,7 @@ public import Fast.SingleBlock
 
 @[expose] public section
 
-open leanSphincs.Reference
+open leanSphincs
 namespace FastKeccak
 
 private theorem byteRange : List.range 8 = [0,1,2,3,4,5,6,7] := rfl

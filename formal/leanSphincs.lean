@@ -368,11 +368,9 @@ public import Proof.Spec.LiftCount
 public import Proof.Spec.LiftRpm
 public import Proof.Spec.LiftSpec
 public import Proof.Spec.Main
-public import Proof.Spec.Migration
 public import Proof.Spec.SigningCost
 public import Proof.Spec.Transport
 public import Proof.Spec.Tries
-public import Proof.Spec.Twin
 public import Proof.Spec.VerifyAccept
 public import Proof.Transfer.AdvBudget
 public import Proof.Transfer.CostCombinators

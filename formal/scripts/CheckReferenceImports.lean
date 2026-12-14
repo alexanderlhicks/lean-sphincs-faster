@@ -9,7 +9,12 @@ run_cmd do
     let name := env.header.moduleNames[i]
     unless allowed.any (·.isPrefixOf name) do
       throwError "reference executable imports {name}"
+    let data := env.header.moduleData[i]!
+    if (`Scheme.Core).isPrefixOf name then
+      for dependency in data.imports do
+        unless [`Init, `Scheme.Core].any (·.isPrefixOf dependency.module) do
+          throwError "reference core module {name} imports {dependency.module}"
     unless [`Init, `Lean, `Std].any (·.isPrefixOf name) do
-      for decl in env.header.moduleData[i]!.constNames do
+      for decl in data.constNames do
         if Compiler.hasCSimpAttribute env decl then
           throwError "reference executable imports compiler substitution {decl} from {name}"

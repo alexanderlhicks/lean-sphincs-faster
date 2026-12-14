@@ -1,11 +1,11 @@
 module
 
-public import Scheme.Core.Reference
+public import Scheme.Core.Keccak
 
 @[expose] public section
 
 namespace FastKeccak
-open leanSphincs.Reference
+open leanSphincs
 set_option autoImplicit false
 
 /-- Lane `x + 5*y` is held in its own machine-word field. -/

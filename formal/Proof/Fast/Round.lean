@@ -4,7 +4,7 @@ public import Fast.Keccak
 
 @[expose] public section
 
-open leanSphincs.Reference
+open leanSphincs
 namespace FastKeccak
 
 private theorem range25 : List.range 25 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24] := rfl

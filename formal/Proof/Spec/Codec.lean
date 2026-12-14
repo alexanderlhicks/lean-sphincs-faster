@@ -1,6 +1,6 @@
 module
 
-public import Proof.Spec.Twin
+public import Scheme.Spec
 public import Proof.Scheme.Layout
 public import Proof.Rpm.Correctness
 

@@ -1,12 +1,12 @@
 module
 
-public import Proof.Spec.Twin
+public import Scheme.Spec
 public import Proof.Spec.Eager
 
 @[expose] public section
 
 /-! The scheme of `Scheme/Spec.lean` under a fixed permutation: each algorithm, its calls of `π`
-answered by a permutation `σ`, returns the value of the twin (`Proof/Spec/Twin.lean`) at the two
+answered by a permutation `σ`, returns the value of the generic scheme at the two
 sponges over `σ`. -/
 
 open OracleComp OracleSpec
@@ -126,7 +126,7 @@ theorem lifts_shake256 (data : Bytes) (length : ℕ) :
     Lifts σ (shake256 data length) ((hashesOf σ).shake256 data length) :=
   (Lifts.shake256With Lifts.queryPermutation data length).map Vector.toList
 
-/-! ### The scheme, function by function: each returns the value of its twin over `hashesOf σ` -/
+/-! ### The scheme, function by function: each returns the value over `hashesOf σ` -/
 
 theorem lifts_th (P address x : Bytes) :
     Lifts σ (th P address x) (Gen.th (hashesOf σ) P address x) :=
@@ -142,7 +142,7 @@ theorem lifts_merkle {node : ℕ → ℕ → Bytes → Perm Bytes} {node' : ℕ 
       Lifts σ (merkle node height leaves) (Gen.merkle node' height leaves)
   | 0, _ => Lifts.of_pure _
   | height + 1, leaves => by
-    rw [merkle, Gen.merkle]
+    simp only [merkle, Gen.merkle]
     exact (lifts_merkle h height leaves).bind fun _ ↦
       (Lifts.mapM (fun _ ↦ h _ _ _) _).bind fun _ ↦ Lifts.of_pure _
 
@@ -177,7 +177,7 @@ theorem lifts_wotsCounter (P : Bytes) (layer tree leaf : ℕ) (M : Bytes) : ∀ 
       (Gen.wotsCounter (hashesOf σ) P layer tree leaf M attempts c)
   | 0, _ => Lifts.of_pure _
   | attempts + 1, c => by
-    rw [wotsCounter, Gen.wotsCounter]
+    simp only [wotsCounter, Gen.wotsCounter]
     exact (lifts_digits σ _ _ _ _ _ _).bind fun _ ↦
       Lifts.ite (Lifts.of_pure _) (lifts_wotsCounter P layer tree leaf M attempts (c + 1))
 
@@ -240,7 +240,7 @@ theorem lifts_randomizer (sk : SecretKey) (m : Bytes) : ∀ attempts R : ℕ,
     Lifts σ (randomizer sk m attempts R) (Gen.randomizer (hashesOf σ) sk m attempts R)
   | 0, _ => Lifts.of_pure _
   | attempts + 1, R => by
-    rw [randomizer, Gen.randomizer]
+    simp only [randomizer, Gen.randomizer]
     exact (lifts_digest σ _ _ _ _).bind fun ⟨_, _⟩ ↦
       Lifts.ite (Lifts.of_pure _) (lifts_randomizer sk m attempts _)
 

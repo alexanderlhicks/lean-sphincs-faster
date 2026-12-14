@@ -4,7 +4,7 @@ public import Fast.Absorb
 
 @[expose] public section
 
-open leanSphincs.Reference
+open leanSphincs
 namespace FastKeccak
 
 def byte (bytes : Array UInt8) (i : Nat) : UInt64 :=

@@ -1,5 +1,6 @@
 module
 
+public import Scheme.Core.Keccak
 public import VCVio.OracleComp.QueryTracking.RandomOracle.Simulation
 public import VCVio.OracleComp.Constructions.SampleableType.Measure
 public import VCVio.OracleComp.QueryTracking.QueryBound.Basic
@@ -29,7 +30,7 @@ namespace leanSphincs.Model
 /-! ## The state of the permutation -/
 
 /-- A Keccak state: `25` lanes of `64` bits, lane `x + 5y` at index `x + 5y`. -/
-abbrev KeccakState := Vector UInt64 25
+abbrev KeccakState := leanSphincs.KeccakState
 
 /-! ## The random permutation: `π` and `π⁻¹`, lazily sampled -/
 

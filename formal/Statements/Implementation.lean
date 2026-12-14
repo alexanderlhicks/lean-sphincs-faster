@@ -1,7 +1,7 @@
 module
 
-public import Proof.Spec.ReferenceMigration
 public import Proof.Spec.Forward
+public import Proof.Spec.ForwardQueries
 public import Fast.Verify
 public import Proof.Fast.SingleBlock
 public import Proof.Fast.Keccak
@@ -12,94 +12,72 @@ open OracleComp
 
 namespace leanSphincs.Implementation
 
-open leanSphincs.Reference
+open leanSphincs.Spec
 
-private theorem round_migration :
-    @Reference.Keccak.round = @leanSphincs.Keccak.round := rfl
+/-! ### Oracle queries -/
 
-private theorem permutation_migration :
-    @Reference.Keccak.keccakF1600 = @leanSphincs.Keccak.keccakF1600 := by
-  unfold Reference.Keccak.keccakF1600 leanSphincs.Keccak.keccakF1600
-  have hrc : Reference.Keccak.keccakRC = leanSphincs.Keccak.keccakRC := rfl
-  rw [round_migration, hrc]
+theorem keygen_only_forward (seed : Bytes) (height : Nat) :
+    AllQueriesSatisfy (Spec.keygen seed height) ForwardQueries.IsForward :=
+  ForwardQueries.forward_shape _ _ (ForwardQueries.lifts_keygen seed height)
 
-private theorem absorb_migration (pi : KeccakState → Id KeccakState) (first : UInt8)
-    (n : Nat) (s : KeccakState) (data : Bytes) :
-    Reference.Keccak.absorbWith pi first n s data = leanSphincs.Keccak.absorbWith pi first n s data := by
-  induction n generalizing s data with
-  | zero => rfl
-  | succ n ih =>
-    simp only [Reference.Keccak.absorbWith, leanSphincs.Keccak.absorbWith, ih]
-    rfl
+theorem sign_only_forward (key : SecretKey) (message : Bytes) :
+    AllQueriesSatisfy (Spec.sign key message) ForwardQueries.IsForward :=
+  ForwardQueries.forward_shape _ _ (ForwardQueries.lifts_sign key message)
 
-private theorem keccak_migration (data : Bytes) :
-    Reference.Keccak.keccak256 data = leanSphincs.Keccak.keccak256 data := by
-  unfold Reference.Keccak.keccak256 leanSphincs.Keccak.keccak256
-  rw [permutation_migration]
-  simp only [Reference.Keccak.keccak256With, leanSphincs.Keccak.keccak256With, absorb_migration]
-  rfl
+theorem verify_only_forward (pk message signature : Bytes) :
+    AllQueriesSatisfy (Spec.verify pk message signature) ForwardQueries.IsForward :=
+  ForwardQueries.forward_shape _ _ (ForwardQueries.lifts_verify pk message signature)
 
-def referenceHashes : Hashes Id :=
-  ⟨fun x => Reference.Keccak.digestBytes (Reference.Keccak.keccak256 x),
-    fun x n => (Reference.Keccak.shake256 x n).toList⟩
+/-! ### Running the reference with a forward state function -/
+
+theorem simulateQ_keygen (f : KeccakState → KeccakState) (seed : Bytes) (height : Nat) :
+    simulateQ (Forward.forwardOnly f) (Spec.keygen seed height) =
+      .ok (Id.run (Gen.keygen (Forward.hashesOf f) seed height)) :=
+  Forward.lifts_keygen f seed height
+
+theorem simulateQ_sign (f : KeccakState → KeccakState) (key : SecretKey) (message : Bytes) :
+    simulateQ (Forward.forwardOnly f) (Spec.sign key message) =
+      .ok (Id.run (Gen.sign (Forward.hashesOf f) key message)) :=
+  Forward.lifts_sign f key message
+
+theorem simulateQ_verify (f : KeccakState → KeccakState) (pk message signature : Bytes) :
+    simulateQ (Forward.forwardOnly f) (Spec.verify pk message signature) =
+      .ok (Id.run (Gen.verify (Forward.hashesOf f) pk message signature)) :=
+  Forward.lifts_verify f pk message signature
+
+/-! ### The fast verifier -/
+
+abbrev referenceHashes := Spec.concreteHashes
 
 theorem fast_hash_eq (data : Bytes) :
     leanSphincs.Fast.hashes.keccak256 data = referenceHashes.keccak256 data := by
-  simp only [leanSphincs.Fast.hashes, referenceHashes, FastKeccak.keccak256Short_eq,
-    FastKeccak.keccak256Array_eq, FastKeccak.keccakF1600_eq, Reference.Keccak.keccak256]
-  rfl
-
-private theorem squeeze_migration (pi : KeccakState → Id KeccakState) (n : Nat)
-    (s : KeccakState) :
-    Reference.Keccak.squeezeWith pi n s = leanSphincs.Keccak.squeezeWith pi n s := by
-  induction n generalizing s with
-  | zero => rfl
-  | succ n ih =>
-    simp only [Reference.Keccak.squeezeWith, leanSphincs.Keccak.squeezeWith, ih]
-    rfl
-
-private theorem shake_migration (pi : KeccakState → Id KeccakState) (data : Bytes) (n : Nat) :
-    Reference.Keccak.shake256With pi data n = leanSphincs.Keccak.shake256With pi data n := by
-  rw [Reference.Keccak.shake256With_migration]
-  simp only [Reference.Keccak.shake256WithOld, leanSphincs.Keccak.shake256With_migration, leanSphincs.Keccak.shake256WithOld,
-    absorb_migration, squeeze_migration]
+  simp only [leanSphincs.Fast.hashes, referenceHashes, Spec.concreteHashes, FastKeccak.keccak256Short_eq,
+    FastKeccak.keccak256Array_eq, FastKeccak.keccakF1600_eq, Keccak.keccak256]
   rfl
 
 theorem runner_hashes_eq : leanSphincs.Fast.hashes = referenceHashes := by
-  unfold leanSphincs.Fast.hashes referenceHashes
+  unfold leanSphincs.Fast.hashes referenceHashes Spec.concreteHashes
   have hk := funext fast_hash_eq
-  change (fun x => Reference.Keccak.digestBytes (FastKeccak.keccak256Short x)) =
-    (fun x => Reference.Keccak.digestBytes (Reference.Keccak.keccak256 x)) at hk
+  change (fun x => Keccak.digestBytes (FastKeccak.keccak256Short x)) =
+    (fun x => Keccak.digestBytes (Keccak.keccak256 x)) at hk
   rw [hk]
-  simp only [FastKeccak.keccakF1600_eq, Reference.Keccak.shake256]
+  simp only [FastKeccak.keccakF1600_eq, Keccak.shake256]
   rfl
 
 theorem verify_eq (pk m sig : Bytes) :
-    Gen.verify leanSphincs.Fast.hashes pk m sig = Gen.verify referenceHashes pk m sig := by
-  rw [runner_hashes_eq]
+    Fast.verify pk m sig = Id.run (Gen.verify referenceHashes pk m sig) := by
+  rw [Fast.verify, runner_hashes_eq]
 
-private theorem reference_hashes_migration :
-    referenceHashes =
-      ReferenceMigration.adapt
-        (leanSphincs.Spec.Forward.hashesOf leanSphincs.Keccak.keccakF1600) := by
-  unfold referenceHashes ReferenceMigration.adapt leanSphincs.Spec.Forward.hashesOf
-  simp only [Reference.Keccak.shake256, keccak_migration, permutation_migration, shake_migration]
-  rfl
-
-theorem reference_verify_migration (pk m sig : Bytes) :
-    Gen.verify referenceHashes pk m sig =
-      leanSphincs.Spec.Gen.verify
-        (leanSphincs.Spec.Forward.hashesOf leanSphincs.Keccak.keccakF1600) pk m sig := by
-  rw [reference_hashes_migration]
-  apply ReferenceMigration.verify_migration
+/-- The concrete reference hashes are the forward interpreter's hashes at Keccak-f[1600]. -/
+theorem reference_hashes_eq :
+    referenceHashes = Spec.Forward.hashesOf Keccak.keccakF1600 := rfl
 
 /-- The measured single-block runner agrees, on arbitrary bytes, with the reviewed oracle spec at Keccak-f. -/
 theorem verify_eq_reviewed (pk m sig : Bytes) :
     simulateQ (leanSphincs.Spec.Forward.forwardOnly leanSphincs.Keccak.keccakF1600)
       (leanSphincs.Spec.verify pk m sig) =
     .ok (leanSphincs.Fast.verify pk m sig) := by
-  unfold leanSphincs.Fast.verify
-  rw [verify_eq, reference_verify_migration]
-  exact leanSphincs.Spec.Forward.simulateQ_verify _ _ _ _
+  rw [verify_eq, reference_hashes_eq]
+  exact simulateQ_verify _ _ _ _
 
 end leanSphincs.Implementation

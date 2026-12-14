@@ -127,8 +127,7 @@ theorem shake256With_cost (d : List UInt8) (L : ℕ) :
       d.length / 136 + 1 + (L - 1) / 136 := by
     simp only [Keccak.rate]; omega
   rw [e] at h
-  rw [Keccak.shake256With_migration]
-  exact h
+  simpa only [Keccak.shake256With, Keccak.readPrefix_eq] using h
 
 end Hash
 

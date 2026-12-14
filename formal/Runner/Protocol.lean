@@ -4,7 +4,7 @@ import Scheme.Core.Reference
 
 namespace leanSphincs.Runner
 
-open Lean Reference
+open Lean Spec
 
 structure Operations where
   hashes : Hashes Id

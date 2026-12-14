@@ -1,6 +1,6 @@
 module
 
-public import Proof.Spec.Twin
+public import Scheme.Spec
 public import VCVio.OracleComp.QueryTracking.QueryBound.Simulation
 
 @[expose] public section
@@ -122,7 +122,7 @@ theorem lifts_shake256 (data : Bytes) (length : ℕ) :
     Lifts (shake256 data length) (forwardHashes.shake256 data length) :=
   (Lifts.shake256With Lifts.queryPermutation data length).map Vector.toList
 
-/-! ### The scheme, function by function: each returns the value of its twin over `hashesOf σ` -/
+/-! ### The scheme, function by function: each returns the value over `hashesOf σ` -/
 
 theorem lifts_th (P address x : Bytes) :
     Lifts (th P address x) (Gen.th forwardHashes P address x) :=
@@ -138,7 +138,7 @@ theorem lifts_merkle {node : ℕ → ℕ → Bytes → Perm Bytes} {node' : ℕ 
       Lifts (merkle node height leaves) (Gen.merkle node' height leaves)
   | 0, _ => Lifts.of_pure _
   | height + 1, leaves => by
-    rw [merkle, Gen.merkle]
+    simp only [merkle, Gen.merkle]
     exact (lifts_merkle h height leaves).bind fun _ ↦
       (Lifts.mapM (fun _ ↦ h _ _ _) _).bind fun _ ↦ Lifts.of_pure _
 
@@ -173,7 +173,7 @@ theorem lifts_wotsCounter (P : Bytes) (layer tree leaf : ℕ) (M : Bytes) : ∀ 
       (Gen.wotsCounter forwardHashes P layer tree leaf M attempts c)
   | 0, _ => Lifts.of_pure _
   | attempts + 1, c => by
-    rw [wotsCounter, Gen.wotsCounter]
+    simp only [wotsCounter, Gen.wotsCounter]
     exact (lifts_digits _ _ _ _ _ _).bind fun _ ↦
       Lifts.ite (Lifts.of_pure _) (lifts_wotsCounter P layer tree leaf M attempts (c + 1))
 
@@ -236,7 +236,7 @@ theorem lifts_randomizer (sk : SecretKey) (m : Bytes) : ∀ attempts R : ℕ,
     Lifts (randomizer sk m attempts R) (Gen.randomizer forwardHashes sk m attempts R)
   | 0, _ => Lifts.of_pure _
   | attempts + 1, R => by
-    rw [randomizer, Gen.randomizer]
+    simp only [randomizer, Gen.randomizer]
     exact (lifts_digest _ _ _ _).bind fun ⟨_, _⟩ ↦
       Lifts.ite (Lifts.of_pure _) (lifts_randomizer sk m attempts _)
 
@@ -314,17 +314,5 @@ theorem forward_shape {α : Type} (x : Perm α) (y : FwdComp α) (h : Lifts x y)
   apply (allQueriesSatisfy_of_forall (fun _ => trivial) y).simulateQ
   intro t _
   exact (allQueriesSatisfy_query_iff _ _).mpr trivial
-
-theorem keygen_only_forward (seed : Bytes) (b : Nat) :
-    AllQueriesSatisfy (keygen seed b) IsForward :=
-  forward_shape _ _ (lifts_keygen seed b)
-
-theorem sign_only_forward (sk : SecretKey) (m : Bytes) :
-    AllQueriesSatisfy (sign sk m) IsForward :=
-  forward_shape _ _ (lifts_sign sk m)
-
-theorem verify_only_forward (pk m sig : Bytes) :
-    AllQueriesSatisfy (verify pk m sig) IsForward :=
-  forward_shape _ _ (lifts_verify pk m sig)
 
 end leanSphincs.Spec.ForwardQueries

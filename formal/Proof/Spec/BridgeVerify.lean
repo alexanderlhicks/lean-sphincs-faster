@@ -97,6 +97,7 @@ theorem toChunks_flatten {α : Type} {n : ℕ} (hn : 0 < n) (L : List (List α))
 /-- The bytes of `n` values, cut in chunks of a value's size, are the values' bytes. -/
 theorem chunks_flatMap_ofFn {k size : ℕ} (hsize : 0 < size) (g : Fin k → Bytes)
     (hg : ∀ i, (g i).length = size) : chunks (List.ofFn g).flatten size = List.ofFn g := by
+  rw [chunks_eq_toChunks]
   refine toChunks_flatten hsize _ fun l hl ↦ ?_
   obtain ⟨i, rfl⟩ := (List.mem_ofFn' _ _).mp hl
   exact hg i

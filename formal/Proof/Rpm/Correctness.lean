@@ -54,7 +54,7 @@ theorem twoHashOverPermutation_eq (t : TwoHash.Domain) :
   · simp only [twoHashOverPermutation, twoHashFwd, keccak256OverPermutation, keccak256With,
       simulateQ_map, simulateQ_bind, simulateQ_pure, Transfer.simulateQ_absorbWith,
       simulateQ_spec_query, fwdImpl]
-  · simp only [twoHashOverPermutation, twoHashFwd, shake256OverPermutation, shake256With_migration, shake256WithOld,
+  · simp only [twoHashOverPermutation, twoHashFwd, shake256OverPermutation, shake256With, readPrefix_eq,
       simulateQ_map, simulateQ_bind, simulateQ_pure, Transfer.simulateQ_absorbWith,
       simulateQ_squeezeWith, simulateQ_spec_query, fwdImpl]
 
@@ -103,9 +103,9 @@ theorem shake256With_id_take (g : KeccakState → Id KeccakState) (m : List UInt
     (Id.run (shake256With g m n)).toList.take L = (Id.run (shake256With g m L)).toList := by
   set s := Id.run (absorbWith g shakePadFirst (m.length / rate) (Vector.replicate 25 0) m) with hs
   have hn : Id.run (shake256With g m n) = Vector.ofFn fun j : Fin n ↦
-      ((Id.run (squeezeWith g ((n - 1) / rate) s)).flatMap Vector.toList).getD j.val 0 := by rw [shake256With_migration]; rfl
+      ((Id.run (squeezeWith g ((n - 1) / rate) s)).flatMap Vector.toList).getD j.val 0 := by simp only [shake256With, readPrefix_eq]; rfl
   have hL : Id.run (shake256With g m L) = Vector.ofFn fun j : Fin L ↦
-      ((Id.run (squeezeWith g ((L - 1) / rate) s)).flatMap Vector.toList).getD j.val 0 := by rw [shake256With_migration]; rfl
+      ((Id.run (squeezeWith g ((L - 1) / rate) s)).flatMap Vector.toList).getD j.val 0 := by simp only [shake256With, readPrefix_eq]; rfl
   obtain ⟨rest, hrest⟩ := squeezeWith_id_prefix g ((L - 1) / rate) ((n - 1) / rate) s
     (Nat.div_le_div_right (by omega))
   rw [hn, hL, Vector.toList_ofFn, Vector.toList_ofFn]
@@ -126,7 +126,7 @@ theorem twoHashFn_shake (g : KeccakState → KeccakState) (m : List UInt8) (read
     twoHashFn g (.inr (m, read)) = shakePrefix read (tableFn g m) := by
   have h1 : twoHashFn g (.inr (m, read)) = shakeReading
       (Id.run (shake256With (fun x ↦ (g x : Id KeccakState)) m read.bytes)).toList := by
-    simp only [twoHashFn, twoHashFwd, shake256With_migration, shake256WithOld, simulateQ_map, simulateQ_bind, simulateQ_pure,
+    simp only [twoHashFn, twoHashFwd, shake256With, readPrefix_eq, simulateQ_map, simulateQ_bind, simulateQ_pure,
       Transfer.simulateQ_absorbWith, simulateQ_squeezeWith, simulateQ_spec_query, fnImpl]
     rfl
   rw [h1, tableFn]

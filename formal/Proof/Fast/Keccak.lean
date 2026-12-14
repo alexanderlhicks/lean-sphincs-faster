@@ -5,7 +5,7 @@ public import Proof.Fast.Round
 
 @[expose] public section
 
-open leanSphincs.Reference
+open leanSphincs
 namespace FastKeccak
 theorem fold_round_eq (constants : List UInt64) (a : Packed) :
     unpack (constants.foldl round a) = constants.foldl Keccak.round (unpack a) := by

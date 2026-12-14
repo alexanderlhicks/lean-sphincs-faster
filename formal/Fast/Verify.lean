@@ -1,12 +1,13 @@
 module
 
 public import Fast.SingleBlock
+public import Scheme.Core.Reference
 
 @[expose] public section
 
 namespace leanSphincs.Fast
 
-open Reference
+open Spec
 
 /-- Keccak's single-block path handles short hashes and falls back to the array sponge. -/
 def hashes : Hashes Id :=
