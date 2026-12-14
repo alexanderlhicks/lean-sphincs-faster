@@ -10,12 +10,6 @@ namespace leanSphincs.Fast
 
 open Spec FastKeccak
 
-theorem upperByte (x : UInt64) : (x.toUInt16 >>> 8).toUInt8 = (x >>> 8).toUInt8 := by
-  apply UInt8.eq_of_toBitVec_eq
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  interval_cases i <;> simp [BitVec.ushiftRight_eq']
-
 set_option maxHeartbeats 1500000 in
 private theorem readWord_byte (data : Array UInt8) (start i : Nat) (hi : i < 8) :
     ((readWord data start >>> (8 * i).toUInt64).toUInt8) = (data[start + i]?).getD 0 := by

@@ -71,10 +71,12 @@ def python_verification_cases(cases, mutations, seed):
 
 def check(runner: Path, cases, max_rss_mib, max_startup_ms):
     payload = "".join(json.dumps(request) + "\n" for request, _ in cases)
+    started = time.monotonic()
     run = subprocess.run(
         ["/usr/bin/time", "-f", "%M", str(runner)],
         input=payload, text=True, capture_output=True, check=True,
     )
+    elapsed = time.monotonic() - started
     responses = [json.loads(line) for line in run.stdout.splitlines()]
     for idx, (response, (_, expected)) in enumerate(zip(responses, cases, strict=True), start=1):
         if response != {"ok": expected}:
@@ -86,7 +88,7 @@ def check(runner: Path, cases, max_rss_mib, max_startup_ms):
         startup_ms.append((time.perf_counter_ns() - start) / 1e6)
     rss_kib = int(run.stderr.strip())
     median_ms = statistics.median(startup_ms)
-    print(f"{runner.name}: {len(cases)} matches, peak corpus RSS {rss_kib} KiB, "
+    print(f"{runner.name}: {len(cases)} matches in {elapsed:.2f} s, peak corpus RSS {rss_kib} KiB, "
           f"median fresh process startup {median_ms:.2f} ms")
     if max_rss_mib is not None and rss_kib > max_rss_mib * 1024:
         raise ValueError(f"{runner.name}: peak RSS exceeded {max_rss_mib} MiB")
@@ -124,6 +126,7 @@ def check_solidity(cases):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corpus", type=Path, help="JSON-lines file of requests and expected responses")
+    parser.add_argument("--fast-only", action="store_true", help="skip the reference runner")
     parser.add_argument("--cases", type=Path)
     parser.add_argument("--expected", type=Path)
     parser.add_argument("--max-rss-mib", type=float)
@@ -146,7 +149,8 @@ def main():
         cases = corpus_cases(args.cases, args.expected)
     else:
         cases = smoke_cases()
-    check(BIN / "ref", cases, args.max_rss_mib, args.max_startup_ms)
+    if not args.fast_only:
+        check(BIN / "ref", cases, args.max_rss_mib, args.max_startup_ms)
     fast_cases = check(BIN / "fast", cases, args.max_rss_mib, args.max_startup_ms)
     if args.python_mutations:
         differential = python_verification_cases(cases, args.python_mutations, args.seed)

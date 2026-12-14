@@ -50,11 +50,43 @@ def packedDigest (s : Packed) : Keccak.Digest256 :=
 def singleDigest (data : List UInt8) : Keccak.Digest256 :=
   packedDigest (permute (singleInit (padSingle data)))
 
+def xorRate (state block : Packed) : Packed :=
+  { state with
+    a00 := state.a00 ^^^ block.a00
+    a01 := state.a01 ^^^ block.a01
+    a02 := state.a02 ^^^ block.a02
+    a03 := state.a03 ^^^ block.a03
+    a04 := state.a04 ^^^ block.a04
+    a05 := state.a05 ^^^ block.a05
+    a06 := state.a06 ^^^ block.a06
+    a07 := state.a07 ^^^ block.a07
+    a08 := state.a08 ^^^ block.a08
+    a09 := state.a09 ^^^ block.a09
+    a10 := state.a10 ^^^ block.a10
+    a11 := state.a11 ^^^ block.a11
+    a12 := state.a12 ^^^ block.a12
+    a13 := state.a13 ^^^ block.a13
+    a14 := state.a14 ^^^ block.a14
+    a15 := state.a15 ^^^ block.a15
+    a16 := state.a16 ^^^ block.a16 }
+
+def absorbPackedBlock (state : Packed) (block : List UInt8) : Packed :=
+  permute (xorRate state (singleInit block.toArray))
+
+def absorbPacked : Nat → Packed → List UInt8 → Packed
+  | 0, state, data => absorbPackedBlock state (Keccak.padBlock Keccak.padFirst data)
+  | n + 1, state, data =>
+    absorbPacked n (absorbPackedBlock state (data.take Keccak.rate)) (data.drop Keccak.rate)
+
+def keccak256Packed (data : List UInt8) : Keccak.Digest256 :=
+  packedDigest (absorbPacked (data.length / Keccak.rate)
+    (pack (Vector.replicate 25 0)) data)
+
 def keccak256Short (data : List UInt8) : Keccak.Digest256 :=
   let size := data.length
   if size < 128 then packedDigest (permute (sparseInit data))
   else if size < Keccak.rate then singleDigest data
-  else Id.run (keccak256Array keccakF1600 data)
+  else keccak256Packed data
 
 
 end FastKeccak

@@ -1,6 +1,9 @@
 module
 
 public import Fast.Signing
+public import Proof.Fast.Parallel
+public import Proof.Fast.Tree
+public import Proof.Fast.Wots
 
 @[expose] public section
 
@@ -13,11 +16,162 @@ open Spec
   cases key
   simp [toSecretKey, ofSecretKey, List.map_map, Function.comp_def]
 
+private theorem mapM_id {α β : Type} (xs : List α) (f : α → Id β) :
+    (xs.mapM f : List β) = xs.map f :=
+  List.idRun_mapM
+
+private theorem wotsLevels_eq (P S : Bytes) (layer tree height : Nat) (parallel : Bool)
+    (hP : P.length = N) :
+    writeLevels (wotsLevels P S layer tree height parallel) =
+      Gen.merkle (Gen.treeNode hashes P layer tree) height
+        ((List.range (2 ^ height)).map fun j ↦ Gen.wotsPk hashes P S layer tree j) := by
+  unfold wotsLevels
+  simp only [parallelMap_eq, ite_self]
+  rw [merkleNodes_eq _ _ (fun z i l r ↦ treeParent_eq P layer tree z i l r hP)]
+  simp only [List.map_map, Function.comp_def, wotsPkNode_eq]
+
+private theorem shake_length (data : Bytes) (length : Nat) :
+    (Id.run (hashes.shake256 data length)).length = length := by
+  exact Vector.length_toList
+
+attribute [local irreducible] wotsLevels Gen.merkle Gen.secrets Gen.wotsPk in
 theorem prepare_eq (seed : Bytes) (height : Nat) :
     (prepare seed height).map id PreparedKey.toSecretKey = Id.run (Gen.keygen hashes seed height) := by
-  unfold prepare
-  cases Gen.keygen hashes seed height
-  simp
+  unfold prepare Gen.keygen
+  simp only [Bind.bind, Pure.pure, Id.run, mapM_id]
+  have hs := shake_length (TAG ++ List.replicate 6 0 ++ be 1 height ++ adrs 0 0 KEYS ++ seed) (N + 32)
+  generalize hashes.shake256 (TAG ++ List.replicate 6 0 ++ be 1 height ++ adrs 0 0 KEYS ++ seed) (N + 32) = material at hs ⊢
+  let P := material.take N
+  have hP : P.length = N := by
+    change (material.take N).length = N
+    rw [List.length_take]
+    change material.length = N + 32 at hs
+    rw [hs]
+    omega
+  rw [← wotsLevels_eq P seed 2 0 height (height ≥ 18) hP]
+  by_cases hh : height < 18 <;>
+    simp only [hh, ↓reduceIte, Prod.map, id, PreparedKey.toSecretKey, nodeAt_eq, writeLevels,
+      List.map_map, Array.toList_map, Function.comp_def] <;> rfl
+
+private theorem forsLevels_eq (P : Bytes) (tree keypair c : Nat) (secrets : List Bytes)
+    (hP : P.length = N) :
+    writeLevels (merkleNodes
+      (fun z i ↦ parentHash (FastKeccak.singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray)
+        z (forsIndex c z i)) A ((secrets.zipIdx.map fun x ↦ forsLeaf P tree keypair c x.2 x.1).toArray)) =
+      Gen.merkle (Gen.forsNode hashes P tree keypair c) A
+        (secrets.zipIdx.map fun x ↦ Gen.forsNode hashes P tree keypair c 0 x.2 x.1) := by
+  rw [merkleNodes_eq _ _ (fun z i l r ↦ forsParent_eq P tree keypair c z i l r hP)]
+  simp only [List.map_map]
+  congr 1
+  apply List.map_congr_left
+  rintro ⟨secret, j⟩ _
+  exact forsLeaf_eq P tree keypair c j secret
+
+private def referenceForsOpening (P : Bytes) (tree keypair c s : Nat)
+    (secrets : List Bytes) : Bytes × Bytes :=
+  let node := Gen.forsNode hashes P tree keypair c
+  let leaves := secrets.zipIdx.map fun x ↦ node 0 x.2 x.1
+  let levels := Id.run (Gen.merkle node A leaves)
+  let path := (List.range A).map fun z ↦ (levels.getD z []).getD ((s / 2 ^ z).xor 1) []
+  ((levels.getD A []).getD 0 [], secrets.getD s [] ++ path.flatten)
+
+attribute [local irreducible] hashes Gen.forsNode Gen.merkle merkleNodes forsLeaf writeNode in
+private theorem forsSigningOpening_eq (P : Bytes) (tree keypair c s : Nat)
+    (secrets : List Bytes) (hP : P.length = N) :
+    forsSigningOpening P tree keypair c s
+      (FastKeccak.singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray) secrets =
+      referenceForsOpening P tree keypair c s secrets := by
+  unfold forsSigningOpening referenceForsOpening
+  simp only [Id.run, nodeAt_eq, forsLevels_eq P tree keypair c secrets hP]
+
+private theorem referenceForsOpening_eq (P : Bytes) (tree keypair c s : Nat)
+    (secrets : List Bytes) (roots sig : Bytes) :
+    (roots ++ (referenceForsOpening P tree keypair c s secrets).1,
+      sig ++ (referenceForsOpening P tree keypair c s secrets).2) =
+      Id.run (do
+        let node := Gen.forsNode hashes P tree keypair c
+        let leaves ← secrets.zipIdx.mapM fun (x, j) ↦ node 0 j x
+        let levels ← Gen.merkle node A leaves
+        let path := (List.range A).map fun z ↦ (levels.getD z []).getD ((s / 2 ^ z).xor 1) []
+        pure (roots ++ (levels.getD A []).getD 0 [], sig ++ secrets.getD s [] ++ path.flatten)) := by
+  simp only [referenceForsOpening, Id.run, Bind.bind, Pure.pure, mapM_id, List.append_assoc]
+
+attribute [local irreducible] hashes Gen.forsNode Gen.secrets Gen.merkle forsSigningOpening in
+private theorem forsSigningStep_eq (P : Bytes) (tree keypair : Nat) (hP : P.length = N)
+    (derive : Nat → List Bytes)
+    (acc : Bytes × Bytes) (entry : Nat × Nat) :
+    forsSigningStep P tree keypair
+      (FastKeccak.singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray) derive acc entry =
+      (do
+        let (roots, sig) := acc
+        let (s, c) := entry
+        let node := Gen.forsNode hashes P tree keypair c
+        let sk := derive c
+        let leaves ← sk.zipIdx.mapM fun (x, j) ↦ node 0 j x
+        let levels ← Gen.merkle node A leaves
+        let path := (List.range A).map fun z ↦ (levels.getD z []).getD ((s / 2 ^ z).xor 1) []
+        pure (roots ++ (levels.getD A []).getD 0 [], sig ++ sk.getD s [] ++ path.flatten) : Id _) := by
+  rcases acc with ⟨roots, sig⟩
+  rcases entry with ⟨s, c⟩
+  unfold forsSigningStep
+  dsimp only
+  rw [forsSigningOpening_eq _ _ _ _ _ _ hP]
+  exact referenceForsOpening_eq P tree keypair c s (derive c) roots sig
+
+private def referenceForsSignWith (P : Bytes) (tree keypair : Nat) (indices : List Nat)
+    (derive : Nat → Id (List Bytes)) : Bytes × Bytes := Id.run do
+  let (roots, sig) ← indices.zipIdx.foldlM (fun (roots, sig) (s, c) ↦ do
+    let node := Gen.forsNode hashes P tree keypair c
+    let sk ← derive c
+    let leaves ← sk.zipIdx.mapM fun (x, j) ↦ node 0 j x
+    let levels ← Gen.merkle node A leaves
+    let path := (List.range A).map fun z ↦ (levels.getD z []).getD ((s / 2 ^ z).xor 1) []
+    pure (roots ++ (levels.getD A []).getD 0 [], sig ++ sk.getD s [] ++ path.flatten)) (([] : Bytes), ([] : Bytes))
+  let key ← Gen.th hashes P (adrs 0 tree FORS_ROOTS keypair) roots
+  pure (key, sig)
+
+attribute [local irreducible] hashes Gen.th Gen.merkle forsSigningStep in
+private theorem forsSignWith_eq (P : Bytes) (tree keypair : Nat) (indices : List Nat)
+    (derive : Nat → Id (List Bytes)) (hP : P.length = N) :
+    forsSignWith P tree keypair indices derive = referenceForsSignWith P tree keypair indices derive := by
+  unfold forsSignWith referenceForsSignWith
+  simp only [Id.run, Bind.bind, Pure.pure, hashNode_eq]
+  have foldl_id {α β : Type} (xs : List α) (f : β → α → Id β) (init : β) :
+      (xs.foldlM f init : β) = xs.foldl f init := List.idRun_foldlM
+  rw [foldl_id]
+  congr 2 <;> congr 1 <;> congr 1
+  all_goals
+    funext acc entry
+    exact forsSigningStep_eq P tree keypair hP derive acc entry
+
+attribute [local irreducible] hashes Gen.secrets Gen.merkle referenceForsSignWith forsSignWith in
+private theorem forsSign_eq (P S : Bytes) (tree keypair : Nat) (indices : List Nat) :
+    forsSign P S tree keypair indices = Gen.forsSign hashes P S tree keypair indices := by
+  unfold forsSign
+  split
+  · rfl
+  · rename_i h
+    rw [forsSignWith_eq _ _ _ _ _ (Classical.not_not.mp h)]
+    unfold referenceForsSignWith Gen.forsSign
+    rfl
+
+attribute [local irreducible] wotsLevels Gen.merkle Gen.wotsPk Gen.wotsSign in
+private theorem signLower_eq (key : SecretKey) (index layer : Nat) (message : Bytes) :
+    signLower key index layer message = Gen.signLayer hashes key index layer message := by
+  unfold signLower
+  split
+  · rfl
+  · rename_i h
+    have hP : key.P.length = N := Classical.not_not.mp (fun hn ↦ h (Or.inl hn))
+    have hl : layer < 2 := by omega
+    unfold Gen.signLayer
+    rcases position index layer with ⟨tree, leaf⟩
+    simp only [Bind.bind, Pure.pure, wotsSign_eq, hl, ↓reduceIte, mapM_id]
+    generalize Gen.wotsSign hashes key.P key.S layer tree leaf message = output
+    cases output with
+    | none => rfl
+    | some sig =>
+      simp only [Option.bind, nodeAt_eq, wotsLevels_eq _ _ _ _ _ _ hP]
 
 private theorem topPath_eq (key : PreparedKey) (leaf : Nat) :
     key.topPath leaf =
@@ -58,7 +212,7 @@ private theorem signTop_eq (key : PreparedKey) (index : Nat) (message : Bytes) :
   have hb : key.toSecretKey.b = key.b := rfl
   have hr : key.toSecretKey.root = key.root := rfl
   have hsur : key.toSecretKey.surrogates = key.surrogates := rfl
-  simp only [Bind.bind, Id.run, Pure.pure, hp, hs, hb, hr, hsur, Nat.lt_irrefl, ↓reduceIte, topPath_eq]
+  simp only [Bind.bind, Pure.pure, hp, hs, hb, hr, hsur, Nat.lt_irrefl, ↓reduceIte, topPath_eq, wotsSign_eq]
   cases Gen.wotsSign hashes key.P key.S 2 tree leaf message <;> rfl
 
 attribute [local irreducible] hashes Gen.randomizer Gen.forsSign Gen.signLayer signTop in
@@ -69,7 +223,7 @@ theorem signPrepared_eq (key : PreparedKey) (m : Bytes) :
   have hp : key.toSecretKey.P = key.P := rfl
   have hs : key.toSecretKey.S = key.S := rfl
   have hprf : key.toSecretKey.prf = key.prf := rfl
-  simp only [hp, hs, hprf, randomizer_seedKey, lower_signLayer _ _ 0 _ (by decide),
+  simp only [hp, hs, hprf, randomizer_seedKey, forsSign_eq, signLower_eq, lower_signLayer _ _ 0 _ (by decide),
     lower_signLayer _ _ 1 _ (by decide), Bind.bind, Pure.pure, Id.run]
   by_cases hm : m.length ≠ MSG_LEN
   · simp [hm]

@@ -1,0 +1,30 @@
+name: Formal automated keygen
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  automated-keygen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      LEAN_NUM_THREADS: "4"
+    defaults:
+      run:
+        working-directory: formal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: formal
+          auto-config: false
+          build: false
+      - run: lake build fast Runner.ImportPolicy
+      - run: lake env lean scripts/CheckFastImports.lean
+      - name: Compare automated keygen with the independent fixture
+        run: python3 scripts/check_runners.py --fast-only --corpus Tests/AutomatedKeygen.jsonl

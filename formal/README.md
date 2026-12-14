@@ -104,9 +104,11 @@ serializing the preceding step's digest. FORS and hypertree recovery share a pac
 that inserts both children into the 76-byte input. FORS leaves use the same unary block as WOTS.
 The reference spells out verification in first-order definitions. The fast driver uses one
 signature byte buffer with fixed-offset views and carries packed nodes from FORS through the
-three hypertree layers to the root comparison. The fast signer stores retained tree levels in
-arrays for direct sibling lookup. Key generation and lower-tree signing still use the reference
-algorithms with fast hashes.
+three hypertree layers to the root comparison. WOTS recovery reads only the populated lanes of its
+chain address template, uses shifts for digit extraction, and keeps the Keccak state packed across
+compression blocks. Key generation and signing use the same packed chains and parent hashes.
+Merkle construction stores packed nodes in arrays, and the prepared key retains byte encodings in
+arrays for direct sibling lookup.
 
 Add `--python-mutations 600 --seed 829` to run a seeded comparison of all verifier cases and 600
 bit mutations against `evm/sphincs.py` with the hash backends in `evm/gen.py` (requires PyCryptodome).
@@ -128,15 +130,24 @@ target on every valid case. Run this gate in a separate pinned-core job on a ded
 an idle local core. The hosted `Formal` workflow runs the proofs, import guards, and corpus replay
 with startup and memory limits. Its status covers those checks.
 
-With the signature view, the six fast medians on a pinned-core run were 1.65–2.00 ms. The
-packed Lean floor was 0.705 ms and the native XKCP floor was 0.297–0.310 ms. The slowest median
-was 2.83× the packed Lean floor and 6.4–6.7× the XKCP floor. The 2× gate remains open.
+Before tuning WOTS, direct timings of the six valid cases put signature-buffer conversion at
+48–65 µs, the digest at 22–23 µs, and hypertree climbs at 49–52 µs. WOTS took 1.33–1.40 ms.
+A more detailed run assigned most of that time to chain recovery, followed by public-key
+compression and digit extraction. The gprof call graph understates these totals because the
+Lean runtime routines in that build lack caller edges. After tuning, the same phase benchmark put
+WOTS at 1.19–1.21 ms, including 0.95–0.96 ms in chain recovery.
 
-The gprof call graph for two valid cases attributes 0.59–0.66 ms per verification to WOTS
-recovery and 0.15–0.22 ms to FORS recovery. The packed Keccak round accounts for
-about 43% of sampled time. List length and reversal, allocator activity, and big-integer arithmetic
-also appear in the flat profile. The Lean runtime in this build does not provide caller edges for
-those routines. Each case took 829 permutations. The signature view materialized only the
-randomizer and three WOTS counters as lists.
+After the WOTS changes, the six medians in a pinned-core run were 1.56–1.81 ms. The packed Lean
+floor was 0.698 ms and the native XKCP floor was 0.295–0.304 ms. The slowest median was 2.59×
+the packed Lean floor and about 6.0–6.1× the XKCP floor. The 2× gate remains open at that floor.
+
+### Automated key generation
+
+For the automated profile, the leaf-generation tasks each cover one contiguous height-12
+subtree. The signer joins their leaves in index order and then builds the parent levels. The
+scheduled and manually dispatchable `Formal automated keygen` workflow uses four Lean worker
+threads and compares the resulting public key with `Tests/AutomatedKeygen.jsonl`. That fixture
+contains the seed and public key from the independent cleanroom automated keygen run. Replay
+it with `LEAN_NUM_THREADS=4 python3 scripts/check_runners.py --fast-only --corpus Tests/AutomatedKeygen.jsonl`.
 
 Parts of the Keccak and permutation models are adapted from leanVM's `formal/`.

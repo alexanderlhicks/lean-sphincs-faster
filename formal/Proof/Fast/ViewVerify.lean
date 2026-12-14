@@ -48,27 +48,12 @@ private theorem mapM_id {α β : Type} (xs : List α) (f : α → Id β) :
     (xs.mapM f : List β) = xs.map f :=
   List.idRun_mapM
 
-private theorem hashNode_eq (P addr data : Bytes) :
-    writeNode (hashNode (P ++ addr ++ data)) = Gen.th hashes P addr data := by
-  let d := keccak256Short (P ++ addr ++ data)
-  change writeNode ⟨d[0], d[1], d[2].toUInt16⟩ = (digestBytes d).take N
-  have hd : #v[d[0], d[1], d[2], d[3]] = d := by
-    apply Vector.ext
-    intro i hi
-    have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
-    rcases this with rfl | rfl | rfl | rfl <;> rfl
-  conv =>
-    rhs
-    rw [← hd]
-  simp only [writeNode, upperByte, UInt64.toUInt8_toUInt16, digestBytes_eq, Keccak.digestBytes]
-  rfl
-
 private theorem wotsRoot_eq (P : Bytes) (layer tree leaf : Nat) (message : Node) (sig : Span)
     (hP : P.length = N) (hs : sig.size = 4 + V * N) :
     (wotsRoot P layer tree leaf message sig).map writeNode =
       Gen.wotsPkFromSig hashes P layer tree leaf (writeNode message) sig.toBytes := by
   unfold wotsRoot Gen.wotsPkFromSig
-  rw [Span.take_toBytes]
+  rw [Span.take_toBytes, digits_eq]
   change (if _ then none else some (hashNode _)).map writeNode = (if _ then none else _)
   split
   · rfl

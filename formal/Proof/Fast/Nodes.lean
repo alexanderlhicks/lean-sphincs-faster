@@ -61,17 +61,33 @@ theorem chainBlock_eq (head value : Bytes) (step : Nat)
     omega
   rw [UInt64.mod_eq_of_lt (fits _)]
 
+theorem upperByte (x : UInt64) : (x.toUInt16 >>> 8).toUInt8 = (x >>> 8).toUInt8 := by
+  apply UInt8.eq_of_toBitVec_eq
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  interval_cases i <;> simp [BitVec.ushiftRight_eq']
+
 theorem writeNode_digest (state : Packed) :
     writeNode (digestNode state) = (Keccak.digestBytes (packedDigest state)).take N := by
-  have h (x : UInt64) : (x.toUInt16 >>> 8).toUInt8 = (x >>> 8).toUInt8 := by
-    apply UInt8.eq_of_toBitVec_eq
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    interval_cases i <;> simp [BitVec.ushiftRight_eq']
   unfold writeNode digestNode
   dsimp only
-  rw [h, UInt64.toUInt8_toUInt16, wordBytes_eq]
+  rw [upperByte, UInt64.toUInt8_toUInt16, wordBytes_eq]
   unfold Keccak.digestBytes packedDigest Keccak.wordBytes N
+  rfl
+
+theorem hashNode_eq (P addr data : Bytes) :
+    writeNode (hashNode (P ++ addr ++ data)) = Gen.th hashes P addr data := by
+  let d := keccak256Short (P ++ addr ++ data)
+  change writeNode ⟨d[0], d[1], d[2].toUInt16⟩ = (digestBytes d).take N
+  have hd : #v[d[0], d[1], d[2], d[3]] = d := by
+    apply Vector.ext
+    intro i hi
+    have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
+    rcases this with rfl | rfl | rfl | rfl <;> rfl
+  conv =>
+    rhs
+    rw [← hd]
+  simp only [writeNode, upperByte, UInt64.toUInt8_toUInt16, digestBytes_eq, Keccak.digestBytes]
   rfl
 
 theorem writeNode_length (node : Node) : (writeNode node).length = N := by

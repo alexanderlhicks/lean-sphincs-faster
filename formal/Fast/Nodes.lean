@@ -44,4 +44,8 @@ def digestNode (state : Packed) : Node :=
 def chainStep (template : Packed) (node : Node) (step : Nat) : Node :=
   digestNode (permute (chainBlock template step node))
 
+def hashNode (data : Bytes) : Node :=
+  let digest := keccak256Short data
+  ⟨digest[0], digest[1], digest[2].toUInt16⟩
+
 end leanSphincs.Fast

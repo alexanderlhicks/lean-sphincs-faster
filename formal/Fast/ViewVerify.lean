@@ -11,12 +11,8 @@ namespace leanSphincs.Fast.ViewVerify
 
 open Spec FastKeccak
 
-def hashNode (data : Bytes) : Node :=
-  let digest := keccak256Short data
-  ⟨digest[0], digest[1], digest[2].toUInt16⟩
-
 def wotsRoot (P : Bytes) (layer tree leaf : Nat) (message : Node) (sig : Span) : Option Node := do
-  let digits := Gen.digits hashes P layer tree leaf (writeNode message) (sig.take 4).toBytes
+  let digits := Fast.digits P layer tree leaf (writeNode message) (sig.take 4).toBytes
   if digits.sum ≠ T then none else
     let ends := ((sig.drop 4).chunks N).zipIdx.map fun (value, i) ↦
       let start := digits.getD i 0

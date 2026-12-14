@@ -1,6 +1,7 @@
 module
 
 public import Fast.SingleBlock
+public import Proof.Fast.Pack
 
 @[expose] public section
 
@@ -125,6 +126,44 @@ theorem sparseInit_eq (data : List UInt8) (hd : data.length < 128) :
   simp (disch := decide) only [sparseInit, loadBlock, singleInit, Nat.reduceEqDiff, ↓reduceIte,
     sparseWord data hd, sparseHighWord data hd]
 
+set_option maxHeartbeats 650000 in
+private theorem unpack_xorRate (state block : Packed) :
+    unpack (xorRate state block) = Vector.ofFn (fun i : Fin 25 ↦
+      if i.val < 17 then Keccak.lane (unpack state) i ^^^ Keccak.lane (unpack block) i
+      else Keccak.lane (unpack state) i) := by
+  apply Vector.ext
+  intro i hi
+  have hc : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 ∨ i = 8 ∨ i = 9 ∨ i = 10 ∨ i = 11 ∨ i = 12 ∨ i = 13 ∨ i = 14 ∨ i = 15 ∨ i = 16 ∨ i = 17 ∨ i = 18 ∨ i = 19 ∨ i = 20 ∨ i = 21 ∨ i = 22 ∨ i = 23 ∨ i = 24 := by omega
+  rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [xorRate, unpack, Keccak.lane]
+
+theorem absorbPackedBlock_eq (state : Packed) (block : List UInt8) :
+    unpack (absorbPackedBlock state block) = Id.run (absorbBlockArray keccakF1600 (unpack state) block) := by
+  have hx : unpack (xorRate state (singleInit block.toArray)) =
+      Vector.ofFn (fun i : Fin 25 ↦
+        if i.val < 17 then Keccak.lane (unpack state) i ^^^ littleEndianLaneArray block.toArray i
+        else Keccak.lane (unpack state) i) := by
+    rw [unpack_xorRate, singleInit_eq]
+    apply congrArg Vector.ofFn
+    funext i
+    by_cases hi : i.val < 17 <;> simp [hi, Keccak.lane]
+  unfold absorbPackedBlock absorbBlockArray keccakF1600 Id.run
+  dsimp only
+  rw [← hx, pack_unpack]
+
+theorem absorbPacked_eq (n : Nat) (state : Packed) (data : List UInt8) :
+    unpack (absorbPacked n state data) =
+      Id.run (absorbArray keccakF1600 Keccak.padFirst n (unpack state) data) := by
+  induction n generalizing state data with
+  | zero => exact absorbPackedBlock_eq state _
+  | succ n ih =>
+    simp only [absorbPacked, absorbArray, ih, absorbPackedBlock_eq, Bind.bind, Id.run]
+
+theorem keccak256Packed_eq (data : List UInt8) :
+    keccak256Packed data = Id.run (keccak256Array keccakF1600 data) := by
+  unfold keccak256Packed keccak256Array
+  rw [← vectorDigest_unpack, absorbPacked_eq, unpack_pack]
+  rfl
+
 theorem keccak256Short_eq (data : List UInt8) :
     keccak256Short data = Id.run (keccak256Array keccakF1600 data) := by
   unfold keccak256Short
@@ -136,6 +175,6 @@ theorem keccak256Short_eq (data : List UInt8) :
     omega
   · split
     · exact singleDigest_eq _ ‹_›
-    · rfl
+    · exact keccak256Packed_eq data
 
 end FastKeccak

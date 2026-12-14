@@ -84,4 +84,74 @@ theorem leafHash_eq (P value : Bytes) (layer tree kind keypair z i : Nat)
   rw [treePrefix_words]
   exact shortDigest_eq _ (by simp [hP, hv, adrs, be_length, N, Keccak.rate])
 
+theorem treeParent_eq (P : Bytes) (layer tree z i : Nat) (left right : Node) (hP : P.length = N) :
+    writeNode (treeParent P layer tree z i left right) =
+      Gen.treeNode hashes P layer tree z i (writeNode left ++ writeNode right) := by
+  have h := parentHash_eq P (writeNode left) (writeNode right) layer tree TREE 0 z i hP
+    (writeNode_length left) (writeNode_length right)
+  rwa [readNode_writeNode, readNode_writeNode] at h
+
+theorem forsParent_eq (P : Bytes) (tree keypair c z i : Nat) (left right : Node) (hP : P.length = N) :
+    writeNode (parentHash (singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray) z
+      (forsIndex c z i) left right) =
+      Gen.forsNode hashes P tree keypair c z i (writeNode left ++ writeNode right) := by
+  have h := parentHash_eq P (writeNode left) (writeNode right) 0 tree FORS_TREE keypair z
+    (forsIndex c z i) hP (writeNode_length left) (writeNode_length right)
+  rwa [readNode_writeNode, readNode_writeNode] at h
+
+theorem forsLeaf_eq (P : Bytes) (tree keypair c s : Nat) (value : Bytes) :
+    writeNode (forsLeaf P tree keypair c s value) = Gen.forsNode hashes P tree keypair c 0 s value := by
+  unfold forsLeaf Gen.forsNode
+  split
+  · rename_i h
+    exact leafHash_eq _ _ _ _ _ _ _ _ h.1 h.2
+  · exact hashNode_eq _ _ _
+
+def writeLevels (levels : List (Array Node)) : List (List Bytes) :=
+  levels.map fun level ↦ level.toList.map writeNode
+
+theorem nodeAt_eq (levels : List (Array Node)) (z i : Nat) :
+    nodeAt levels z i = ((writeLevels levels).getD z []).getD i [] := by
+  simp only [nodeAt, writeLevels, List.getD_eq_getElem?_getD, List.getElem?_map]
+  cases levels[z]? <;> simp [List.getElem?_map, Array.getElem?_toList]
+
+private theorem getD_writeNode (low : Array Node) (i : Nat) (hi : i < low.size) :
+    writeNode (low.getD i ⟨0, 0, 0⟩) = (low.toList.map writeNode).getD i [] := by
+  rw [← Array.getElem_eq_getD _ (h := hi)]
+  simp [List.getD_eq_getElem?_getD, List.getElem?_map, Array.getElem?_toList, getElem?_pos low i hi]
+
+theorem merkleNodes_eq (node : Nat → Nat → Node → Node → Node)
+    (hash : Nat → Nat → Bytes → Id Bytes)
+    (h : ∀ z i l r, writeNode (node z i l r) = hash z i (writeNode l ++ writeNode r))
+    (height : Nat) (leaves : Array Node) :
+    writeLevels (merkleNodes node height leaves) =
+      Gen.merkle hash height (leaves.toList.map writeNode) := by
+  induction height with
+  | zero => rfl
+  | succ height ih =>
+    rw [merkleNodes, Gen.merkle, ← ih]
+    simp only [Bind.bind, Pure.pure, writeLevels, List.map_append, List.map_cons, List.map_nil,
+      List.map_map]
+    congr 2
+    have lowEq : ((merkleNodes node height leaves).map (fun x ↦ x.toList.map writeNode)).getLastD [] =
+        ((merkleNodes node height leaves).getLastD #[]).toList.map writeNode := by
+      exact List.getLastD_map (a := (#[] : Array Node))
+    rw [lowEq, List.length_map, Array.length_toList]
+    rw [show ∀ {α β : Type} (xs : List α) (f : α → Id β),
+      (xs.mapM f : List β) = xs.map f from fun _ _ ↦ List.idRun_mapM]
+    apply List.map_congr_left
+    intro i hi
+    have hn := List.mem_range.mp hi
+    let low := (merkleNodes node height leaves).getLastD #[]
+    have h0 : 2 * i < low.size := by
+      change i < low.size / 2 at hn
+      omega
+    have h1 : 2 * i + 1 < low.size := by
+      change i < low.size / 2 at hn
+      omega
+    change writeNode (node (height + 1) i (low.getD (2 * i) ⟨0, 0, 0⟩)
+      (low.getD (2 * i + 1) ⟨0, 0, 0⟩)) = hash (height + 1) i
+        ((low.toList.map writeNode).getD (2 * i) [] ++ (low.toList.map writeNode).getD (2 * i + 1) [])
+    rw [h, getD_writeNode low _ h0, getD_writeNode low _ h1]
+
 end leanSphincs.Fast

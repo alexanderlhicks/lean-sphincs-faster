@@ -38,4 +38,28 @@ def parentHash (header : Packed) (height index : Nat) (left right : Node) : Node
 
 def forsIndex (treeNumber height index : Nat) : Nat := treeNumber * 2 ^ (A - height) + index
 
+/-- The levels from leaves to root. Each level gives constant-time access to its packed nodes. -/
+def merkleNodes (node : Nat → Nat → Node → Node → Node) :
+    Nat → Array Node → List (Array Node)
+  | 0, leaves => [leaves]
+  | height + 1, leaves =>
+    let levels := merkleNodes node height leaves
+    let low := levels.getLastD #[]
+    let high := (List.range (low.size / 2)).map fun i ↦
+      node (height + 1) i (low.getD (2 * i) ⟨0, 0, 0⟩) (low.getD (2 * i + 1) ⟨0, 0, 0⟩)
+    levels ++ [high.toArray]
+
+def nodeAt (levels : List (Array Node)) (z i : Nat) : Bytes :=
+  (((levels.getD z #[])[i]?).map writeNode).getD []
+
+def treeParent (P : Bytes) (layer tree : Nat) : Nat → Nat → Node → Node → Node :=
+  parentHash (singleInit (treePrefix P layer tree TREE 0).toArray)
+
+def forsLeaf (P : Bytes) (tree keypair c s : Nat) (value : Bytes) : Node :=
+  if P.length = N ∧ value.length = N then
+    let header := singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray
+    chainStep (withHeight header 0) (readNode value) (forsIndex c 0 s)
+  else
+    hashNode (P ++ adrs 0 tree FORS_TREE keypair 0 (forsIndex c 0 s) ++ value)
+
 end leanSphincs.Fast
