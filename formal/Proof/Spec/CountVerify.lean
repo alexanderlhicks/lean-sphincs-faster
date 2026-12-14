@@ -51,7 +51,7 @@ theorem verify_forsPkFromSig (hH : H.Sized) (P : Bytes) (tree leaf : ℕ) (indic
     (hs : sig.length = K * (A + 1) * N) :
     (Gen.forsPkFromSig (counted H) P tree leaf indices sig).1.length = N ∧
       (Gen.forsPkFromSig (counted H) P tree leaf indices sig).2 = K * (A + 1) + 3 := by
-  unfold Gen.forsPkFromSig
+  unfold Gen.forsPkFromSig Gen.forsPkFromSigWith Gen.forsOpeningRoot
   simp only [Counted.bind_fst, Counted.bind_snd]
   refine ⟨th_length H hH _ _ _, ?_⟩
   have hs' : sig.length = K * ((A + 1) * N) := by rw [hs, Nat.mul_assoc]

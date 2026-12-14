@@ -34,12 +34,19 @@ def SIG : Nat := N + K * (A + 1) * N + (LAYERS.map fun h ↦ 4 + V * N + h * N).
 stops after this many attempts. -/
 def ATTEMPTS : Nat := 2 ^ 32
 
+-- The default constructor-index generator installs a compiler override. Define the index below.
+set_option genCtorIdx false in
 /-- A pruning profile: the signer keeps the first `2^b` leaves of the top tree, an idea from Conduition
 ([hypertree pruning](https://github.com/conduition/hypertree-pruning-paper)). -/
 inductive Profile where
   | standard
   | automated
-deriving DecidableEq
+
+def Profile.ctorIdx : Profile → Nat
+  | .standard => 0
+  | .automated => 1
+
+deriving instance DecidableEq for Profile
 
 def Profile.b : Profile → Nat
   | .standard => 10
@@ -212,12 +219,21 @@ def forsSign (P S : Bytes) (tree leaf : Nat) (indices : List Nat) : F (Bytes × 
   let key ← th H P (adrs 0 tree FORS_ROOTS leaf) roots
   pure (key, sig)
 
-def forsPkFromSig (P : Bytes) (tree leaf : Nat) (indices : List Nat) (sig : Bytes) : F Bytes := do
-  let roots ← (indices.zip (chunks sig ((A + 1) * N))).zipIdx.mapM fun ((s, opening), c) ↦ do
-    let node := forsNode H P tree leaf c
-    let leafHash ← node 0 s (opening.take N)
-    climb node leafHash s (chunks (opening.drop N) N)
+/-- Recover the root of one FORS tree from its opening. -/
+def forsOpeningRoot (P : Bytes) (tree leaf c s : Nat) (opening : Bytes) : F Bytes := do
+  let node := forsNode H P tree leaf c
+  let leafHash ← node 0 s (opening.take N)
+  climb node leafHash s (chunks (opening.drop N) N)
+
+@[inline] def forsPkFromSigWith
+    (recoverOpening : Bytes → Nat → Nat → Nat → Nat → Bytes → F Bytes)
+    (P : Bytes) (tree leaf : Nat) (indices : List Nat) (sig : Bytes) : F Bytes := do
+  let roots ← (indices.zip (chunks sig ((A + 1) * N))).zipIdx.mapM fun ((s, opening), c) ↦
+    recoverOpening P tree leaf c s opening
   th H P (adrs 0 tree FORS_ROOTS leaf) roots.flatten
+
+def forsPkFromSig (P : Bytes) (tree leaf : Nat) (indices : List Nat) (sig : Bytes) : F Bytes :=
+  forsPkFromSigWith H (forsOpeningRoot H) P tree leaf indices sig
 
 /-! ### Message digest -/
 
@@ -285,22 +301,27 @@ def sign (sk : SecretKey) (m : Bytes) : F (Option Bytes) := do
 
 /-- One layer of the verifier: the root that the layer's signature `sig` reaches from `M`. -/
 @[inline] def verifyLayerWith
-    (recoverWots : Bytes → Nat → Nat → Nat → Bytes → Bytes → F (Option Bytes)) (P : Bytes) (index layer : Nat) (M sig : Bytes) : F (Option Bytes) := do
+    (recoverWots : Bytes → Nat → Nat → Nat → Bytes → Bytes → F (Option Bytes))
+    (climbTree : Bytes → Nat → Nat → Nat → Bytes → List Bytes → F Bytes)
+    (P : Bytes) (index layer : Nat) (M sig : Bytes) : F (Option Bytes) := do
   let (tree, leaf) := position index layer
   let some pk ← recoverWots P layer tree leaf M (sig.take (4 + V * N)) | pure none
-  some <$> climb (treeNode H P layer tree) pk leaf (chunks (sig.drop (4 + V * N)) N)
+  some <$> climbTree P layer tree leaf pk (chunks (sig.drop (4 + V * N)) N)
 
 def verifyLayer (P : Bytes) (index layer : Nat) (M sig : Bytes) : F (Option Bytes) :=
-  verifyLayerWith H (wotsPkFromSig H) P index layer M sig
+  verifyLayerWith (wotsPkFromSig H)
+    (fun P layer tree leaf value path ↦ climb (treeNode H P layer tree) value leaf path)
+    P index layer M sig
 
 @[inline] def verifyWith (recoverLayer : Bytes → Nat → Nat → Bytes → Bytes → F (Option Bytes))
+    (recoverFors : Bytes → Nat → Nat → List Nat → Bytes → F Bytes)
     (pk m sig : Bytes) : F Bool := do
   if pk.length ≠ 2 * N ∨ m.length ≠ MSG_LEN ∨ sig.length ≠ SIG then pure false else do
     let P := pk.take N
     let root := pk.drop N
     let (index, indices) ← digest H (sig.take N) P root m
     let (tree, leaf) := position index 0
-    let M ← forsPkFromSig H P tree leaf indices ((sig.drop N).take (K * (A + 1) * N))
+    let M ← recoverFors P tree leaf indices ((sig.drop N).take (K * (A + 1) * N))
     let s0 := sig.drop (N + K * (A + 1) * N)
     let some M ← recoverLayer P index 0 M (s0.take (4 + V * N + 5 * N)) | pure false
     let s1 := s0.drop (4 + V * N + 5 * N)
@@ -310,7 +331,7 @@ def verifyLayer (P : Bytes) (index layer : Nat) (M sig : Bytes) : F (Option Byte
     pure (M == root)
 
 def verify (pk m sig : Bytes) : F Bool :=
-  verifyWith H (verifyLayer H) pk m sig
+  verifyWith H (verifyLayer H) (forsPkFromSig H) pk m sig
 
 end Gen
 

@@ -432,7 +432,7 @@ theorem forsPkFromSig_bridge (hH : HashesAgree H f sh) (hs : Shape) (P : PublicP
   have hsize : ∀ κ, (serializeTree (openings κ)).length = (A + 1) * N := fun κ ↦ by
     rw [serializeTree_length, hs.forsHeight_eq, hashBytes_eq]
     rfl
-  unfold Gen.forsPkFromSig
+  unfold Gen.forsPkFromSig Gen.forsPkFromSigWith Gen.forsOpeningRoot
   rw [chunks_flatMap_ofFn (by decide) _ hsize, zip_ofFn]
   simp only [id_bind, mapM_id, map_zipIdx_ofFn]
   rw [show (List.ofFn fun κ : FTree ↦ Gen.climb (Gen.forsNode H (bytesLE hashBytes P)

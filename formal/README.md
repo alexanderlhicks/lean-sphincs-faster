@@ -28,12 +28,14 @@ Reviewing `Statements/` and `Model/` shows that there is a scheme with the prope
 - `signingCostStandardUsers` and `signingCostAutomatedUsers` (`Statements/Costs.lean`): worst-case cost of
   signing a message that an adversary chooses, except with negligible probability.
 
-### Executable verification
+### Executable operations
 
 [`Implementation.verify_eq_reviewed`](Statements/Implementation.lean) proves that the fast Lean
 verifier agrees on every public key, message and signature with the oracle specification interpreted
 over Keccak-f[1600]. The forward interpreter accepts any forward state function. The forward-only
 query theorems for key generation, signing and verification are stated separately in `StatementsCheck.lean`.
+That file also pins the results of concrete key generation, signing, Keccak-256 and SHAKE256
+against the reviewed oracle computations evaluated over Keccak-f[1600].
 
 The audit reviewed `28e21de4740a7028094fc8ceb29faa6fbd8fcdd3`. The transition commit
 `75d7e6cdc7ae0b7de1663dd656f682f2b20d5ad0` contains both sides of the migration, including
@@ -83,6 +85,8 @@ python3 scripts/check_runners.py --corpus Tests/RunnerCorpus.jsonl
 The binaries are `.lake/build/bin/ref` and `.lake/build/bin/fast`. Each accepts one JSON request per
 line and emits one response with an `ok` or `error` field. Hex strings encode bytes. A prepared key
 stays in the process that generated it. `sign` returns `null` when the scheme returns no signature.
+Both import checks reject `extern` and `implemented_by` in project runtime modules, including
+the modules shared by the two runners.
 
 | `op` | Request fields | `ok` value |
 |---|---|---|
@@ -95,8 +99,10 @@ stays in the process that generated it. `sign` returns `null` when the scheme re
 The checked-in corpus contains the audit's 95 concrete cases. The fast runner uses packed Keccak,
 short-block absorption, and WOTS chain values stored in two 64-bit lanes and a 16-bit tail. The
 chain's address template is prepared once. Each step fills in the final address word without
-serializing the preceding step's digest. The reference and fast runners share the verification
-driver. Key generation and signing use the reference algorithms with fast hashes in the fast runner.
+serializing the preceding step's digest. FORS and hypertree recovery share a packed parent hash
+that inserts both children into the 76-byte input. FORS leaves use the same unary block as WOTS.
+The reference and fast runners share the verification driver. Key generation and signing use
+the reference algorithms with fast hashes in the fast runner.
 
 Add `--python-mutations 600 --seed 829` to run a seeded comparison of all verifier cases and 600
 bit mutations against `evm/sphincs.py` with the hash backends in `evm/gen.py` (requires PyCryptodome).
@@ -111,21 +117,21 @@ taskset -c 0 .lake/build/bin/benchVerify Tests/RunnerCorpus.jsonl
 ```
 
 Run the benchmark on an idle core. It parses the corpus before timing, warms up each of its six
-valid signatures, and reports the median of 20 verifications per signature. The baseline uses the
-same hashes and the reference WOTS chain. The target is twice the measured time for 829 packed
+valid signatures, and reports the median of 20 verifications per signature. The baseline uses fast
+hashes with the reference verification algorithm. The target is twice the measured time for 829 packed
 Keccak-f permutations on the same core. Pass `--check` after the corpus filename to enforce the
 target on every valid case. Run this gate in a separate pinned-core job on a dedicated machine or
 an idle local core. The hosted `Formal` workflow runs the proofs, import guards, and corpus replay
 with startup and memory limits. Its status covers those checks.
 
-On a pinned-core run, the six fast medians were 3.25–3.82 ms. The packed Lean floor was 0.81 ms
-and the native XKCP floor was 0.32–0.34 ms. The current fast path is above the 2× target, so the
-benchmark check is opt-in.
+With packed parent hashing, the six fast medians on a pinned-core run were 2.20–2.59 ms. The
+packed Lean floor was 0.79 ms and the native XKCP floor was 0.31–0.34 ms. The 2× gate remains open.
 
 The initial single-block gprof call graph attributed 600 of 808 short hashes to WOTS chain steps.
 List indexing fell below 1% after single-block hashing. The packed chain addresses that caller by
 keeping its value and address in lanes across steps. A follow-up profile of the packed path still
 shows substantial allocation and deallocation. FORS node recovery made 176 of 211 calls to the
-generic address encoder. The two profiled valid inputs each took 829 permutations per verification.
+generic address encoder. With packed FORS and hypertree nodes, seven calls to that encoder remain.
+The profiled valid inputs each took 829 permutations per verification.
 
 Parts of the Keccak and permutation models are adapted from leanVM's `formal/`.
