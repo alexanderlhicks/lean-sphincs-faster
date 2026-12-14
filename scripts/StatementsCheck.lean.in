@@ -81,11 +81,31 @@ info: @leanSphincs.randomPermutationModelEquiv_prEvent : ∀ {α : Type}
 #guard_msgs (whitespace := lax) in
 #check @leanSphincs.randomPermutationModelEquiv_prEvent
 
-/-! Executable implementation of the byte verifier. -/
+/-! Executable implementation of the byte specification. -/
 
 section Implementation
 
 open leanSphincs
+
+example (seed : List UInt8) (height : Nat) :
+    simulateQ (Spec.Forward.forwardOnly Keccak.keccakF1600)
+      (Spec.keygen seed height) = .ok (Id.run (Spec.Gen.keygen Fast.hashes seed height)) :=
+  Implementation.keygen_eq_reviewed seed height
+
+example (key : Spec.SecretKey) (message : List UInt8) :
+    simulateQ (Spec.Forward.forwardOnly Keccak.keccakF1600)
+      (Spec.sign key message) = .ok (Id.run (Spec.Gen.sign Fast.hashes key message)) :=
+  Implementation.sign_eq_reviewed key message
+
+example (data : List UInt8) :
+    simulateQ (Spec.Forward.forwardOnly Keccak.keccakF1600)
+      (Spec.keccak256 data) = .ok (Id.run (Fast.hashes.keccak256 data)) :=
+  Implementation.keccak256_eq_reviewed data
+
+example (data : List UInt8) (size : Nat) :
+    simulateQ (Spec.Forward.forwardOnly Keccak.keccakF1600)
+      (Spec.shake256 data size) = .ok (Id.run (Fast.hashes.shake256 data size)) :=
+  Implementation.shake256_eq_reviewed data size
 
 example (pk message signature : List UInt8) :
     simulateQ (Spec.Forward.forwardOnly Keccak.keccakF1600)

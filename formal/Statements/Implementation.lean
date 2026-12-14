@@ -45,7 +45,7 @@ theorem simulateQ_verify (f : KeccakState → KeccakState) (pk message signature
       .ok (Id.run (Gen.verify (Forward.hashesOf f) pk message signature)) :=
   Forward.lifts_verify f pk message signature
 
-/-! ### The fast verifier -/
+/-! ### The fast runner -/
 
 abbrev referenceHashes := Spec.concreteHashes
 
@@ -71,6 +71,30 @@ theorem verify_eq (pk m sig : Bytes) :
 /-- The concrete reference hashes are the forward interpreter's hashes at Keccak-f[1600]. -/
 theorem reference_hashes_eq :
     referenceHashes = Spec.Forward.hashesOf Keccak.keccakF1600 := rfl
+
+theorem keygen_eq_reviewed (seed : Bytes) (height : Nat) :
+    simulateQ (Forward.forwardOnly Keccak.keccakF1600) (Spec.keygen seed height) =
+      .ok (Id.run (Gen.keygen Fast.hashes seed height)) := by
+  rw [runner_hashes_eq, reference_hashes_eq]
+  exact simulateQ_keygen _ _ _
+
+theorem sign_eq_reviewed (key : SecretKey) (message : Bytes) :
+    simulateQ (Forward.forwardOnly Keccak.keccakF1600) (Spec.sign key message) =
+      .ok (Id.run (Gen.sign Fast.hashes key message)) := by
+  rw [runner_hashes_eq, reference_hashes_eq]
+  exact simulateQ_sign _ _ _
+
+theorem keccak256_eq_reviewed (data : Bytes) :
+    simulateQ (Forward.forwardOnly Keccak.keccakF1600) (Spec.keccak256 data) =
+      .ok (Id.run (Fast.hashes.keccak256 data)) := by
+  rw [runner_hashes_eq, reference_hashes_eq]
+  exact Forward.lifts_keccak256 _ _
+
+theorem shake256_eq_reviewed (data : Bytes) (size : Nat) :
+    simulateQ (Forward.forwardOnly Keccak.keccakF1600) (Spec.shake256 data size) =
+      .ok (Id.run (Fast.hashes.shake256 data size)) := by
+  rw [runner_hashes_eq, reference_hashes_eq]
+  exact Forward.lifts_shake256 _ _ _
 
 /-- The fast verifier agrees, on arbitrary bytes, with the reviewed oracle spec at Keccak-f. -/
 theorem verify_eq_reviewed (pk m sig : Bytes) :

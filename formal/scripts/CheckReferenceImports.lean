@@ -16,5 +16,7 @@ run_cmd do
           throwError "reference core module {name} imports {dependency.module}"
     unless [`Init, `Lean, `Std].any (·.isPrefixOf name) do
       for decl in data.constNames do
+        if isExtern env decl || (Compiler.getImplementedBy? env decl).isSome then
+          throwError "reference executable overrides {decl} in {name}"
         if Compiler.hasCSimpAttribute env decl then
           throwError "reference executable imports compiler substitution {decl} from {name}"

@@ -114,7 +114,9 @@ Run the benchmark on an idle core. It parses the corpus before timing, warms up 
 valid signatures, and reports the median of 20 verifications per signature. The baseline uses the
 same hashes and the reference WOTS chain. The target is twice the measured time for 829 packed
 Keccak-f permutations on the same core. Pass `--check` after the corpus filename to enforce the
-target on every valid case.
+target on every valid case. Run this gate in a separate pinned-core job on a dedicated machine or
+an idle local core. The hosted `Formal` workflow runs the proofs, import guards, and corpus replay
+with startup and memory limits. Its status covers those checks.
 
 On a pinned-core run, the six fast medians were 3.25–3.82 ms. The packed Lean floor was 0.81 ms
 and the native XKCP floor was 0.32–0.34 ms. The current fast path is above the 2× target, so the
