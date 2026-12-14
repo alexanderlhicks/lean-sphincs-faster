@@ -97,6 +97,11 @@ example (pk message signature : List UInt8) :
       Id.run (Spec.Gen.verify Implementation.referenceHashes pk message signature) :=
   Implementation.verify_eq pk message signature
 
+example (P value : List UInt8) (layer tree leaf chainIndex start stop : Nat) :
+    Fast.chain P layer tree leaf chainIndex value start stop =
+      Spec.Gen.chain Fast.hashes P layer tree leaf chainIndex value start stop :=
+  Fast.chain_eq P value layer tree leaf chainIndex start stop
+
 example (pk message signature : List UInt8) :
     Spec.Gen.verify Implementation.referenceHashes pk message signature =
       Spec.Gen.verify (Spec.Forward.hashesOf Keccak.keccakF1600) pk message signature :=

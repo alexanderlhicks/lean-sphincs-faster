@@ -18,131 +18,6 @@ theorem padSingle_eq (data : List UInt8) :
   unfold padSingle Keccak.padBlock Keccak.rate
   rw [← List.toArray_replicate, List.append_toArray, List.modify_toArray, List.modify_toArray]
 
-private theorem singleLane0 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[0] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[0] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane1 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[1] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[1] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane2 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[2] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[2] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane3 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[3] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[3] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane4 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[4] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[4] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane5 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[5] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[5] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane6 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[6] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[6] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane7 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[7] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[7] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane8 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[8] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[8] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane9 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[9] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[9] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane10 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[10] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[10] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane11 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[11] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[11] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane12 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[12] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[12] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane13 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[13] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[13] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane14 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[14] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[14] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane15 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[15] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[15] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane16 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[16] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[16] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane17 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[17] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[17] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane18 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[18] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[18] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane19 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[19] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[19] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane20 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[20] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[20] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane21 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[21] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[21] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane22 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[22] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[22] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane23 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[23] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[23] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
-private theorem singleLane24 (bytes : Array UInt8) :
-    (unpack (singleInit bytes))[24] =
-      (Vector.ofFn (fun j : Fin 25 => if j.val < 17 then littleEndianLaneArray bytes j else 0))[24] := by
-  simp [singleInit, unpack, ← readWord_eq]
-
 theorem singleInit_eq (bytes : Array UInt8) :
     unpack (singleInit bytes) =
       Vector.ofFn (fun i : Fin 25 =>
@@ -151,31 +26,7 @@ theorem singleInit_eq (bytes : Array UInt8) :
   intro i hi
   have hc : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 ∨ i = 8 ∨ i = 9 ∨ i = 10 ∨ i = 11 ∨ i = 12 ∨ i = 13 ∨ i = 14 ∨ i = 15 ∨ i = 16 ∨ i = 17 ∨ i = 18 ∨ i = 19 ∨ i = 20 ∨ i = 21 ∨ i = 22 ∨ i = 23 ∨ i = 24 := by omega
   rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact singleLane0 bytes
-  · exact singleLane1 bytes
-  · exact singleLane2 bytes
-  · exact singleLane3 bytes
-  · exact singleLane4 bytes
-  · exact singleLane5 bytes
-  · exact singleLane6 bytes
-  · exact singleLane7 bytes
-  · exact singleLane8 bytes
-  · exact singleLane9 bytes
-  · exact singleLane10 bytes
-  · exact singleLane11 bytes
-  · exact singleLane12 bytes
-  · exact singleLane13 bytes
-  · exact singleLane14 bytes
-  · exact singleLane15 bytes
-  · exact singleLane16 bytes
-  · exact singleLane17 bytes
-  · exact singleLane18 bytes
-  · exact singleLane19 bytes
-  · exact singleLane20 bytes
-  · exact singleLane21 bytes
-  · exact singleLane22 bytes
-  · exact singleLane23 bytes
-  · exact singleLane24 bytes
+  all_goals simp [singleInit, loadBlock, unpack, ← readWord_eq]
 
 theorem pack_unpack (a : Packed) : pack (unpack a) = a := by
   cases a
@@ -204,11 +55,87 @@ theorem singleDigest_eq (data : List UInt8) (h : data.length < Keccak.rate) :
   unfold singleDigest keccakF1600
   rw [pack_unpack, vectorDigest_unpack]
 
+theorem byte_list (data : List UInt8) (i : Nat) :
+    byte data.toArray i = (data[i]?.getD 0).toUInt64 := by
+  simp [byte, Array.getD_eq_getD_getElem?]
+
+theorem padSingle_byte (data : List UInt8) (hd : data.length < 135) (i : Nat) :
+    byte (padSingle data) i =
+      if i < data.length then byte data.toArray i
+      else if i = data.length then 1 else if i = 135 then 0x80 else 0 := by
+  rw [padSingle_eq, byte_list]
+  simp only [Keccak.padBlock, Keccak.rate, Keccak.padFirst, Keccak.padLast,
+    List.getElem?_modify, List.getElem?_append, List.getElem?_replicate, byte_list]
+  by_cases hi : i < data.length
+  · have hlast : 135 ≠ i := by omega
+    have hfirst : data.length ≠ i := by omega
+    simp [hi, hlast, hfirst]
+  · by_cases hlast : i = 135
+    · subst i
+      have hfirst : data.length ≠ 135 := by omega
+      have hpad : 135 - data.length < 136 - data.length := by omega
+      simp [hi, hfirst, Ne.symm hfirst, hpad]
+    · by_cases hfirst : i = data.length
+      · subst i
+        have hspace : 0 < 136 - data.length := by omega
+        simp [Ne.symm hlast, hspace]
+      · simp only [hi, hlast, hfirst, Ne.symm hlast, Ne.symm hfirst, ↓reduceIte]
+        split <;> rfl
+
+private theorem sparseByte (data : List UInt8) (hd : data.length < 128) (i : Nat) (hi : i < 128) :
+    byte (padSingle data) i = byte (data.toArray.push Keccak.padFirst) i := by
+  rw [padSingle_byte data (by omega), List.push_toArray, byte_list, byte_list]
+  simp only [List.getElem?_append, Keccak.padFirst]
+  by_cases h : i < data.length
+  · simp [h]
+  · have hlast : i ≠ 135 := by omega
+    by_cases hfirst : i = data.length
+    · simp [hfirst]
+    · have hdrop : i - data.length ≠ 0 := by omega
+      simp [h, hfirst, hlast, hdrop]
+
+private theorem sparseHighByte (data : List UInt8) (hd : data.length < 128) (i : Nat) (hi : 128 ≤ i) :
+    byte (padSingle data) i = if i = 135 then 0x80 else 0 := by
+  rw [padSingle_byte data (by omega)]
+  have hdata : ¬ i < data.length := by omega
+  have hfirst : i ≠ data.length := by omega
+  simp [hdata, hfirst]
+
+private theorem sparseWord (data : List UInt8) (hd : data.length < 128) (i : Nat) (hi : i + 7 < 128) :
+    (if i < (data.toArray.push Keccak.padFirst).size then
+      readWord (data.toArray.push Keccak.padFirst) i else 0) = readWord (padSingle data) i := by
+  have hb (j : Nat) (hj : j ≤ 7) := sparseByte data hd (i + j) (by omega)
+  simp only [readWord, hb 0 (by decide), hb 1 (by decide), hb 2 (by decide), hb 3 (by decide),
+    hb 4 (by decide), hb 5 (by decide), hb 6 (by decide), hb 7 (by decide)]
+  split
+  · rfl
+  · rename_i h
+    have hl : (data ++ [Keccak.padFirst]).length ≤ i := by simpa using Nat.le_of_not_gt h
+    have hz (j : Nat) (hj : i ≤ j) : byte (data ++ [Keccak.padFirst]).toArray j = 0 := by
+      rw [byte_list, List.getElem?_eq_none (by omega)]
+      rfl
+    simp (disch := omega) [hz]
+
+private theorem sparseHighWord (data : List UInt8) (hd : data.length < 128) :
+    readWord (padSingle data) 128 = 0x8000000000000000 := by
+  simp (disch := decide) [readWord, sparseHighByte data hd]
+
+theorem sparseInit_eq (data : List UInt8) (hd : data.length < 128) :
+    sparseInit data = singleInit (padSingle data) := by
+  simp (disch := decide) only [sparseInit, loadBlock, singleInit, Nat.reduceEqDiff, ↓reduceIte,
+    sparseWord data hd, sparseHighWord data hd]
+
 theorem keccak256Short_eq (data : List UInt8) :
     keccak256Short data = Id.run (keccak256Array keccakF1600 data) := by
   unfold keccak256Short
+  dsimp only
   split
-  · exact singleDigest_eq _ ‹_›
-  · rfl
+  · rw [sparseInit_eq _ ‹_›]
+    apply singleDigest_eq
+    unfold Keccak.rate
+    omega
+  · split
+    · exact singleDigest_eq _ ‹_›
+    · rfl
 
 end FastKeccak

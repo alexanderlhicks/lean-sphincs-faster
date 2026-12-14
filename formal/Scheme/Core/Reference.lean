@@ -179,12 +179,18 @@ def wotsSign (P S : Bytes) (layer tree leaf : Nat) (M : Bytes) : F (Option Bytes
   let values ← starts.zipIdx.mapM fun (start, i) ↦ chain H P layer tree leaf i start 0 (x.getD i 0)
   pure (some (be 4 c ++ values.flatten))
 
-def wotsPkFromSig (P : Bytes) (layer tree leaf : Nat) (M sig : Bytes) : F (Option Bytes) := do
+/-- Recover a WOTS public key using the supplied chain evaluation. -/
+@[inline] def wotsPkFromSigWith
+    (runChain : Bytes → Nat → Nat → Nat → Nat → Bytes → Nat → Nat → F Bytes)
+    (P : Bytes) (layer tree leaf : Nat) (M sig : Bytes) : F (Option Bytes) := do
   let x ← digits H P layer tree leaf M (sig.take 4)
   if x.sum ≠ T then pure none else do
     let ends ← (chunks (sig.drop 4) N).zipIdx.mapM fun (value, i) ↦
-      chain H P layer tree leaf i value (x.getD i 0) (W - 1)
+      runChain P layer tree leaf i value (x.getD i 0) (W - 1)
     some <$> th H P (adrs layer tree WOTS_PK leaf) ends.flatten
+
+def wotsPkFromSig (P : Bytes) (layer tree leaf : Nat) (M sig : Bytes) : F (Option Bytes) :=
+  wotsPkFromSigWith H (chain H) P layer tree leaf M sig
 
 def treeNode (P : Bytes) (layer tree : Nat) : Nat → Nat → Bytes → F Bytes :=
   fun z i x ↦ th H P (adrs layer tree TREE 0 z i) x
@@ -278,12 +284,17 @@ def sign (sk : SecretKey) (m : Bytes) : F (Option Bytes) := do
 /-! ### Verification -/
 
 /-- One layer of the verifier: the root that the layer's signature `sig` reaches from `M`. -/
-def verifyLayer (P : Bytes) (index layer : Nat) (M sig : Bytes) : F (Option Bytes) := do
+@[inline] def verifyLayerWith
+    (recoverWots : Bytes → Nat → Nat → Nat → Bytes → Bytes → F (Option Bytes)) (P : Bytes) (index layer : Nat) (M sig : Bytes) : F (Option Bytes) := do
   let (tree, leaf) := position index layer
-  let some pk ← wotsPkFromSig H P layer tree leaf M (sig.take (4 + V * N)) | pure none
+  let some pk ← recoverWots P layer tree leaf M (sig.take (4 + V * N)) | pure none
   some <$> climb (treeNode H P layer tree) pk leaf (chunks (sig.drop (4 + V * N)) N)
 
-def verify (pk m sig : Bytes) : F Bool := do
+def verifyLayer (P : Bytes) (index layer : Nat) (M sig : Bytes) : F (Option Bytes) :=
+  verifyLayerWith H (wotsPkFromSig H) P index layer M sig
+
+@[inline] def verifyWith (recoverLayer : Bytes → Nat → Nat → Bytes → Bytes → F (Option Bytes))
+    (pk m sig : Bytes) : F Bool := do
   if pk.length ≠ 2 * N ∨ m.length ≠ MSG_LEN ∨ sig.length ≠ SIG then pure false else do
     let P := pk.take N
     let root := pk.drop N
@@ -291,12 +302,15 @@ def verify (pk m sig : Bytes) : F Bool := do
     let (tree, leaf) := position index 0
     let M ← forsPkFromSig H P tree leaf indices ((sig.drop N).take (K * (A + 1) * N))
     let s0 := sig.drop (N + K * (A + 1) * N)
-    let some M ← verifyLayer H P index 0 M (s0.take (4 + V * N + 5 * N)) | pure false
+    let some M ← recoverLayer P index 0 M (s0.take (4 + V * N + 5 * N)) | pure false
     let s1 := s0.drop (4 + V * N + 5 * N)
-    let some M ← verifyLayer H P index 1 M (s1.take (4 + V * N + 5 * N)) | pure false
+    let some M ← recoverLayer P index 1 M (s1.take (4 + V * N + 5 * N)) | pure false
     let s2 := s1.drop (4 + V * N + 5 * N)
-    let some M ← verifyLayer H P index 2 M s2 | pure false
+    let some M ← recoverLayer P index 2 M s2 | pure false
     pure (M == root)
+
+def verify (pk m sig : Bytes) : F Bool :=
+  verifyWith H (verifyLayer H) pk m sig
 
 end Gen
 

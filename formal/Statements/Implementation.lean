@@ -2,7 +2,7 @@ module
 
 public import Proof.Spec.Forward
 public import Proof.Spec.ForwardQueries
-public import Fast.Verify
+public import Proof.Fast.Verify
 public import Proof.Fast.SingleBlock
 public import Proof.Fast.Keccak
 
@@ -51,14 +51,14 @@ abbrev referenceHashes := Spec.concreteHashes
 
 theorem fast_hash_eq (data : Bytes) :
     leanSphincs.Fast.hashes.keccak256 data = referenceHashes.keccak256 data := by
-  simp only [leanSphincs.Fast.hashes, referenceHashes, Spec.concreteHashes, FastKeccak.keccak256Short_eq,
+  simp only [leanSphincs.Fast.hashes, Fast.digestBytes_eq, referenceHashes, Spec.concreteHashes, FastKeccak.keccak256Short_eq,
     FastKeccak.keccak256Array_eq, FastKeccak.keccakF1600_eq, Keccak.keccak256]
   rfl
 
 theorem runner_hashes_eq : leanSphincs.Fast.hashes = referenceHashes := by
   unfold leanSphincs.Fast.hashes referenceHashes Spec.concreteHashes
   have hk := funext fast_hash_eq
-  change (fun x => Keccak.digestBytes (FastKeccak.keccak256Short x)) =
+  change (fun x => Fast.digestBytes (FastKeccak.keccak256Short x)) =
     (fun x => Keccak.digestBytes (Keccak.keccak256 x)) at hk
   rw [hk]
   simp only [FastKeccak.keccakF1600_eq, Keccak.shake256]
@@ -66,13 +66,13 @@ theorem runner_hashes_eq : leanSphincs.Fast.hashes = referenceHashes := by
 
 theorem verify_eq (pk m sig : Bytes) :
     Fast.verify pk m sig = Id.run (Gen.verify referenceHashes pk m sig) := by
-  rw [Fast.verify, runner_hashes_eq]
+  rw [Fast.verify_with_fast_hashes, runner_hashes_eq]
 
 /-- The concrete reference hashes are the forward interpreter's hashes at Keccak-f[1600]. -/
 theorem reference_hashes_eq :
     referenceHashes = Spec.Forward.hashesOf Keccak.keccakF1600 := rfl
 
-/-- The measured single-block runner agrees, on arbitrary bytes, with the reviewed oracle spec at Keccak-f. -/
+/-- The fast verifier agrees, on arbitrary bytes, with the reviewed oracle spec at Keccak-f. -/
 theorem verify_eq_reviewed (pk m sig : Bytes) :
     simulateQ (leanSphincs.Spec.Forward.forwardOnly leanSphincs.Keccak.keccakF1600)
       (leanSphincs.Spec.verify pk m sig) =

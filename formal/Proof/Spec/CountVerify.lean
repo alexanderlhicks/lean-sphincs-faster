@@ -87,7 +87,7 @@ theorem verify_wotsPkFromSig (hH : H.Sized) (P : Bytes) (l t leaf : ℕ) (M sig 
     (hP : P.length = N) (hM : M.length = N) (hs : sig.length = 4 + V * N) :
     (∀ pk, (Gen.wotsPkFromSig (counted H) P l t leaf M sig).1 = some pk → pk.length = N) ∧
       (Gen.wotsPkFromSig (counted H) P l t leaf M sig).2 ≤ 1 + (V * (W - 1) - T) + 6 := by
-  unfold Gen.wotsPkFromSig
+  unfold Gen.wotsPkFromSig Gen.wotsPkFromSigWith
   simp only [Counted.bind_fst, Counted.bind_snd]
   rw [digits_calls H P l t leaf M (sig.take 4) hP hM (by rw [List.length_take, hs]; decide)]
   have hx : ∀ a ∈ (Gen.digits (counted H) P l t leaf M (sig.take 4)).1, a ≤ 15 := by
@@ -143,7 +143,7 @@ theorem verify_verifyLayer (hH : H.Sized) (P : Bytes) (index layer : ℕ) (M sig
     (hP : P.length = N) (hM : M.length = N) (hs : sig.length = 4 + V * N + n * N) :
     (∀ r, (Gen.verifyLayer (counted H) P index layer M sig).1 = some r → r.length = N) ∧
       (Gen.verifyLayer (counted H) P index layer M sig).2 ≤ 1 + (V * (W - 1) - T) + 6 + n := by
-  unfold Gen.verifyLayer
+  unfold Gen.verifyLayer Gen.verifyLayerWith
   rcases position index layer with ⟨tree, leaf⟩
   simp only [Counted.bind_fst, Counted.bind_snd]
   obtain ⟨hw1, hw2⟩ := verify_wotsPkFromSig H hH P layer tree leaf M (sig.take (4 + V * N)) hP hM
@@ -164,7 +164,7 @@ theorem verify_verifyLayer (hH : H.Sized) (P : Bytes) (index layer : ℕ) (M sig
 /-- A verification makes at most `verifyCalls` permutation calls. -/
 theorem verify_calls_le (H : Hashes Id) (hH : H.Sized) (pk m sig : Bytes) :
     (Gen.verify (counted H) pk m sig).run.2 ≤ verifyCalls := by
-  unfold Gen.verify Counted.run
+  unfold Gen.verify Gen.verifyWith Counted.run
   by_cases hlen : pk.length ≠ 2 * N ∨ m.length ≠ MSG_LEN ∨ sig.length ≠ SIG
   · rw [ite_eq_left hlen]
     exact Nat.zero_le _

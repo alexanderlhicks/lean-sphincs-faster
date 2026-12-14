@@ -1,7 +1,6 @@
 module
 
-public import Fast.SingleBlock
-public import Scheme.Core.Reference
+public import Fast.Wots
 
 @[expose] public section
 
@@ -9,12 +8,13 @@ namespace leanSphincs.Fast
 
 open Spec
 
-/-- Keccak's single-block path handles short hashes and falls back to the array sponge. -/
-def hashes : Hashes Id :=
-  ⟨fun x => Keccak.digestBytes (FastKeccak.keccak256Short x),
-    fun x n => (Id.run (Keccak.shake256With FastKeccak.keccakF1600 x n)).toList⟩
+def wotsPkFromSig : Bytes → Nat → Nat → Nat → Bytes → Bytes → Id (Option Bytes) :=
+  Gen.wotsPkFromSigWith hashes chain
 
-def verify (publicKey message signature : Bytes) : Bool :=
-  Id.run (Gen.verify hashes publicKey message signature)
+def verifyLayer : Bytes → Nat → Nat → Bytes → Bytes → Id (Option Bytes) :=
+  Gen.verifyLayerWith hashes wotsPkFromSig
+
+def verify (pk message signature : Bytes) : Bool :=
+  Id.run (Gen.verifyWith hashes verifyLayer pk message signature)
 
 end leanSphincs.Fast

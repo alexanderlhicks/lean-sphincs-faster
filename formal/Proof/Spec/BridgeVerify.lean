@@ -258,7 +258,7 @@ theorem wotsPkFromSig_bridge (hH : HashesAgree H f sh) (P : PublicParameter) (la
         (bytesBE 4 counter ++ (List.ofFn values).flatMap (bytesLE hashBytes)) =
       (@Concrete.otsLeaf _ Id _ (idHash f) P lay tree leaf M counter values).map encDigest := by
   rw [otsLeaf_id]
-  unfold Gen.wotsPkFromSig
+  unfold Gen.wotsPkFromSig Gen.wotsPkFromSigWith
   rw [List.take_left' (bytesBE_length 4 counter), List.drop_left' (bytesBE_length 4 counter),
     digits_bridge hH, chunks_digests]
   simp only [id_bind, id_pure, id_map, mapM_id, map_zipIdx_ofFn]
@@ -632,7 +632,7 @@ theorem verifyLayer_bridge (hH : HashesAgree H f sh) (hs : Shape) (P : PublicPar
     congr 1
     funext i
     rw [Concrete.signaturePath, dite_eq_left i.isLt]
-  unfold Gen.verifyLayer layerRoot
+  unfold Gen.verifyLayer Gen.verifyLayerWith layerRoot
   rw [position_bridge hs index lay]
   simp only [id_bind, id_pure, id_map]
   rw [serializeLayer, List.take_left' hlen, List.drop_left' hlen, chunks_digests, hpath,
@@ -710,7 +710,7 @@ theorem verify_bridge_of_shape (hH : HashesAgree H f sh) (hs : Shape) (pk : Publ
       (serializeLayer (σ.layers (layerUp 1)) ++ serializeLayer (σ.layers (layerUp 2))) := by
     rw [hsig, ← List.append_assoc]
     exact List.drop_left' (by rw [List.length_append, hR, hF])
-  unfold Gen.verify
+  unfold Gen.verify Gen.verifyWith
   rw [ite_eq_right hsizes]
   simp only [id_bind, id_pure, hP, hroot, h1, h2, h3, List.take_left' (hL 0 (by omega)),
     List.drop_left' (hL 0 (by omega)), List.take_left' (hL 1 (by omega)),

@@ -16,7 +16,7 @@ private def hexDigit (c : Char) : Except String Nat :=
   else if 'A' ≤ c && c ≤ 'F' then pure (c.toNat - 'A'.toNat + 10)
   else throw s!"invalid hexadecimal character {c}"
 
-private def fromHex (input : String) : Except String Bytes :=
+def fromHex (input : String) : Except String Bytes :=
   go input.toList []
 where
   go : List Char → Bytes → Except String Bytes

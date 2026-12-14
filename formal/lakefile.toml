@@ -43,3 +43,7 @@ root = "Runner.Reference"
 [[lean_exe]]
 name = "fast"
 root = "Runner.Fast"
+
+[[lean_exe]]
+name = "benchVerify"
+root = "Runner.Benchmark"

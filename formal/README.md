@@ -92,19 +92,38 @@ stays in the process that generated it. `sign` returns `null` when the scheme re
 | `prepare` | `seed` (32 bytes), `profile` (`standard` or `automated`) | Object with `pk` and a numeric `key` |
 | `sign` | `key`, `message` | Signature or `null` |
 
-The checked-in corpus contains the audit's 95 concrete cases. The fast runner uses packed Keccak
-and a specialized single-block Keccak-256 path. Key generation and signing both use the shared
-reference algorithms with fast hashes in that runner.
+The checked-in corpus contains the audit's 95 concrete cases. The fast runner uses packed Keccak,
+short-block absorption, and WOTS chain values stored in two 64-bit lanes and a 16-bit tail. The
+chain's address template is prepared once. Each step fills in the final address word without
+serializing the preceding step's digest. The reference and fast runners share the verification
+driver. Key generation and signing use the reference algorithms with fast hashes in the fast runner.
 
 Add `--python-mutations 600 --seed 829` to run a seeded comparison of all verifier cases and 600
 bit mutations against `evm/sphincs.py` with the hash backends in `evm/gen.py` (requires PyCryptodome).
 Add `--solidity` to compare the same Fast Lean responses through the typed Solidity ABI (requires
 Foundry and solc 0.8.39). This mode includes the cases whose keys and messages fit that ABI.
 
-In the pinned-core single-block experiment, four valid cases took 7.5–7.8 ms per verification. The
-829-permutation floors were 0.70–0.73 ms for packed Lean and 0.296–0.299 ms for XKCP. The verifier
-target remains twice the packed Lean floor on the same core. The gprof call graph attributed 600
-of 808 short hashes to WOTS chain steps. List indexing fell below 1% in that profile, which puts
-address encoding and short-hash input assembly ahead of signature slicing for the next measurement.
+### Verification benchmark
+
+```sh
+lake build benchVerify
+taskset -c 0 .lake/build/bin/benchVerify Tests/RunnerCorpus.jsonl
+```
+
+Run the benchmark on an idle core. It parses the corpus before timing, warms up each of its six
+valid signatures, and reports the median of 20 verifications per signature. The baseline uses the
+same hashes and the reference WOTS chain. The target is twice the measured time for 829 packed
+Keccak-f permutations on the same core. Pass `--check` after the corpus filename to enforce the
+target on every valid case.
+
+On a pinned-core run, the six fast medians were 3.25–3.82 ms. The packed Lean floor was 0.81 ms
+and the native XKCP floor was 0.32–0.34 ms. The current fast path is above the 2× target, so the
+benchmark check is opt-in.
+
+The initial single-block gprof call graph attributed 600 of 808 short hashes to WOTS chain steps.
+List indexing fell below 1% after single-block hashing. The packed chain addresses that caller by
+keeping its value and address in lanes across steps. A follow-up profile of the packed path still
+shows substantial allocation and deallocation. FORS node recovery made 176 of 211 calls to the
+generic address encoder. The two profiled valid inputs each took 829 permutations per verification.
 
 Parts of the Keccak and permutation models are adapted from leanVM's `formal/`.

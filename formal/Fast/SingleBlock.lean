@@ -25,14 +25,21 @@ def padSingle (data : List UInt8) : Array UInt8 :=
   let block := block.modify data.length (· ^^^ Keccak.padFirst)
   block.modify 135 (· ^^^ Keccak.padLast)
 
-def singleInit (bytes : Array UInt8) : Packed :=
+@[inline] def loadBlock (word : Nat → UInt64) : Packed :=
   ⟨
-    readWord bytes 0, readWord bytes 8, readWord bytes 16, readWord bytes 24, readWord bytes 32,
-    readWord bytes 40, readWord bytes 48, readWord bytes 56, readWord bytes 64, readWord bytes 72,
-    readWord bytes 80, readWord bytes 88, readWord bytes 96, readWord bytes 104, readWord bytes 112,
-    readWord bytes 120, readWord bytes 128, 0, 0, 0,
+    word 0, word 8, word 16, word 24, word 32, word 40, word 48, word 56, word 64,
+    word 72, word 80, word 88, word 96, word 104, word 112, word 120, word 128, 0, 0, 0,
     0, 0, 0, 0, 0
   ⟩
+
+def singleInit (bytes : Array UInt8) : Packed := loadBlock (readWord bytes)
+
+/-- Inputs shorter than 128 bytes leave the final rate lane free for the last padding byte. -/
+def sparseInit (data : List UInt8) : Packed :=
+  let bytes := data.toArray.push Keccak.padFirst
+  loadBlock fun offset ↦
+    if offset = 128 then 0x8000000000000000
+    else if offset < bytes.size then readWord bytes offset else 0
 
 def vectorDigest (s : KeccakState) : Keccak.Digest256 :=
   #v[Keccak.lane s 0, Keccak.lane s 1, Keccak.lane s 2, Keccak.lane s 3]
@@ -44,7 +51,9 @@ def singleDigest (data : List UInt8) : Keccak.Digest256 :=
   packedDigest (permute (singleInit (padSingle data)))
 
 def keccak256Short (data : List UInt8) : Keccak.Digest256 :=
-  if data.length < Keccak.rate then singleDigest data
+  let size := data.length
+  if size < 128 then packedDigest (permute (sparseInit data))
+  else if size < Keccak.rate then singleDigest data
   else Id.run (keccak256Array keccakF1600 data)
 
 
