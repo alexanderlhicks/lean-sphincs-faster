@@ -44,6 +44,12 @@ private theorem foldChain_eq (P : Bytes) (layer tree leaf chainIndex : Nat) (hP 
       ← chainStep_eq _ _ _ _ _ _ _ hP (writeNode_length node), readNode_writeNode]
     exact ih _
 
+theorem chainNodes_eq (P : Bytes) (layer tree leaf chainIndex : Nat) (node : Node)
+    (start stop : Nat) (hP : P.length = N) :
+    writeNode (chainNodes P layer tree leaf chainIndex node (List.range' start (stop - start))) =
+      Gen.chain hashes P layer tree leaf chainIndex (writeNode node) start stop :=
+  foldChain_eq P layer tree leaf chainIndex hP _ node
+
 /-- The fast chain implements the reference for arbitrary parameters and byte strings. -/
 theorem chain_eq (P value : Bytes) (layer tree leaf chainIndex start stop : Nat) :
     chain P layer tree leaf chainIndex value start stop =
@@ -56,7 +62,7 @@ theorem chain_eq (P value : Bytes) (layer tree leaf chainIndex start stop : Nat)
     cases steps with
     | nil => rfl
     | cons step steps =>
-      dsimp only
+      dsimp only [chainNodes, List.foldl_cons]
       rw [List.foldlM_cons, foldChain_eq _ _ _ _ _ h.1,
         chainStep_eq _ _ _ _ _ _ _ h.1 h.2]
       rfl

@@ -3,6 +3,7 @@ module
 public import Proof.Spec.Forward
 public import Proof.Spec.ForwardQueries
 public import Proof.Fast.Verify
+public import Proof.Fast.Signing
 public import Proof.Fast.SingleBlock
 public import Proof.Fast.Keccak
 
@@ -83,6 +84,20 @@ theorem sign_eq_reviewed (key : SecretKey) (message : Bytes) :
       .ok (Id.run (Gen.sign Fast.hashes key message)) := by
   rw [runner_hashes_eq, reference_hashes_eq]
   exact simulateQ_sign _ _ _
+
+/-- The runner's prepared key decodes to the secret key from reviewed key generation. -/
+theorem prepare_eq_reviewed (seed : Bytes) (height : Nat) :
+    simulateQ (Forward.forwardOnly Keccak.keccakF1600) (Spec.keygen seed height) =
+      .ok ((Fast.prepare seed height).map id Fast.PreparedKey.toSecretKey) := by
+  rw [Fast.prepare_eq]
+  exact keygen_eq_reviewed seed height
+
+/-- The runner signs exactly as the reviewed scheme signs with the decoded key. -/
+theorem prepared_sign_eq_reviewed (key : Fast.PreparedKey) (message : Bytes) :
+    simulateQ (Forward.forwardOnly Keccak.keccakF1600) (Spec.sign key.toSecretKey message) =
+      .ok (Fast.signPrepared key message) := by
+  rw [Fast.signPrepared_eq]
+  exact sign_eq_reviewed key.toSecretKey message
 
 theorem keccak256_eq_reviewed (data : Bytes) :
     simulateQ (Forward.forwardOnly Keccak.keccakF1600) (Spec.keccak256 data) =

@@ -6,9 +6,11 @@ namespace leanSphincs.Runner
 
 open Lean Spec
 
-structure Operations where
+structure Operations (Key : Type) where
   hashes : Hashes Id
   verify : Bytes → Bytes → Bytes → Bool
+  prepare : Bytes → Nat → Bytes × Key
+  sign : Key → Bytes → Option Bytes
 
 private def hexDigit (c : Char) : Except String Nat :=
   if '0' ≤ c && c ≤ '9' then pure (c.toNat - '0'.toNat)
@@ -40,10 +42,8 @@ private def profile (request : Json) : Except String Profile := do
   | "automated" => pure .automated
   | _ => throw "unknown profile"
 
-private structure Keys where
-  entries : Array SecretKey := #[]
-
-private def request (ops : Operations) (keys : Keys) (line : String) : Except String (Json × Keys) := do
+private def request {Key : Type} (ops : Operations Key) (keys : Array Key) (line : String) :
+    Except String (Json × Array Key) := do
   let input ← Json.parse line
   match ← input.getObjValAs? String "op" with
   | "keccak" =>
@@ -62,21 +62,21 @@ private def request (ops : Operations) (keys : Keys) (line : String) : Except St
     let seed ← bytes input "seed"
     unless seed.length = 32 do throw "expected a 32-byte seed"
     let p ← profile input
-    let (pk, key) := Id.run (Gen.keygen ops.hashes seed p.b)
-    let result := Json.mkObj [("pk", toJson (toHex pk)), ("key", toJson keys.entries.size)]
-    pure (result, ⟨keys.entries.push key⟩)
+    let (pk, key) := ops.prepare seed p.b
+    let result := Json.mkObj [("pk", toJson (toHex pk)), ("key", toJson keys.size)]
+    pure (result, keys.push key)
   | "sign" =>
     let keyId ← input.getObjValAs? Nat "key"
-    let some key := keys.entries[keyId]? | throw "unknown key"
+    let some key := keys[keyId]? | throw "unknown key"
     let message ← bytes input "message"
-    pure (toJson ((Id.run (Gen.sign ops.hashes key message)).map toHex), keys)
+    pure (toJson ((ops.sign key message).map toHex), keys)
   | _ => throw "unknown operation"
 
 /-- One response per input line. Prepared keys belong to this process. -/
-def run (ops : Operations) : IO Unit := do
+def run {Key : Type} (ops : Operations Key) : IO Unit := do
   let input ← IO.getStdin
   let output ← IO.getStdout
-  let mut keys : Keys := {}
+  let mut keys : Array Key := #[]
   repeat
     let line ← input.getLine
     if line.isEmpty then break

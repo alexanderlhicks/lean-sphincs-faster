@@ -1,6 +1,6 @@
 name = "leansphincs"
 version = "0.1.0"
-defaultTargets = ["leanSphincs", "Checks", "Tests", "ref", "fast"]
+defaultTargets = ["leanSphincs", "Checks", "Tests", "Runner", "ref", "fast"]
 
 [[require]]
 name = "VCVio"
@@ -34,7 +34,7 @@ leanOptions = { warningAsError = true, autoImplicit = false, relaxedAutoImplicit
 
 [[lean_lib]]
 name = "Runner"
-globs = ["Runner.Protocol"]
+globs = ["Runner.Protocol", "Runner.ImportPolicy"]
 
 [[lean_exe]]
 name = "ref"

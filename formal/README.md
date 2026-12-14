@@ -76,7 +76,7 @@ and `numpy`; accepts `[ROOT]` and `--jobs N`).
 ## Native runners
 
 ```sh
-lake build ref fast
+lake build ref fast Runner.ImportPolicy
 lake env lean scripts/CheckReferenceImports.lean
 lake env lean scripts/CheckFastImports.lean
 python3 scripts/check_runners.py --corpus Tests/RunnerCorpus.jsonl
@@ -85,8 +85,9 @@ python3 scripts/check_runners.py --corpus Tests/RunnerCorpus.jsonl
 The binaries are `.lake/build/bin/ref` and `.lake/build/bin/fast`. Each accepts one JSON request per
 line and emits one response with an `ok` or `error` field. Hex strings encode bytes. A prepared key
 stays in the process that generated it. `sign` returns `null` when the scheme returns no signature.
-Both import checks reject `extern` and `implemented_by` in project runtime modules, including
-the modules shared by the two runners.
+Both import checks reject `extern` and check every `implemented_by` in project runtime modules.
+The sole permitted override is Lean’s generated constructor index in `Scheme.Core`, whose
+kernel and compiled bodies the guard checks.
 
 | `op` | Request fields | `ok` value |
 |---|---|---|
@@ -101,8 +102,11 @@ short-block absorption, and WOTS chain values stored in two 64-bit lanes and a 1
 chain's address template is prepared once. Each step fills in the final address word without
 serializing the preceding step's digest. FORS and hypertree recovery share a packed parent hash
 that inserts both children into the 76-byte input. FORS leaves use the same unary block as WOTS.
-The reference and fast runners share the verification driver. Key generation and signing use
-the reference algorithms with fast hashes in the fast runner.
+The reference spells out verification in first-order definitions. The fast driver uses one
+signature byte buffer with fixed-offset views and carries packed nodes from FORS through the
+three hypertree layers to the root comparison. The fast signer stores retained tree levels in
+arrays for direct sibling lookup. Key generation and lower-tree signing still use the reference
+algorithms with fast hashes.
 
 Add `--python-mutations 600 --seed 829` to run a seeded comparison of all verifier cases and 600
 bit mutations against `evm/sphincs.py` with the hash backends in `evm/gen.py` (requires PyCryptodome).
@@ -124,14 +128,15 @@ target on every valid case. Run this gate in a separate pinned-core job on a ded
 an idle local core. The hosted `Formal` workflow runs the proofs, import guards, and corpus replay
 with startup and memory limits. Its status covers those checks.
 
-With packed parent hashing, the six fast medians on a pinned-core run were 2.20–2.59 ms. The
-packed Lean floor was 0.79 ms and the native XKCP floor was 0.31–0.34 ms. The 2× gate remains open.
+With the signature view, the six fast medians on a pinned-core run were 1.65–2.00 ms. The
+packed Lean floor was 0.705 ms and the native XKCP floor was 0.297–0.310 ms. The slowest median
+was 2.83× the packed Lean floor and 6.4–6.7× the XKCP floor. The 2× gate remains open.
 
-The initial single-block gprof call graph attributed 600 of 808 short hashes to WOTS chain steps.
-List indexing fell below 1% after single-block hashing. The packed chain addresses that caller by
-keeping its value and address in lanes across steps. A follow-up profile of the packed path still
-shows substantial allocation and deallocation. FORS node recovery made 176 of 211 calls to the
-generic address encoder. With packed FORS and hypertree nodes, seven calls to that encoder remain.
-The profiled valid inputs each took 829 permutations per verification.
+The gprof call graph for two valid cases attributes 0.59–0.66 ms per verification to WOTS
+recovery and 0.15–0.22 ms to FORS recovery. The packed Keccak round accounts for
+about 43% of sampled time. List length and reversal, allocator activity, and big-integer arithmetic
+also appear in the flat profile. The Lean runtime in this build does not provide caller edges for
+those routines. Each case took 829 permutations. The signature view materialized only the
+randomizer and three WOTS counters as lists.
 
 Parts of the Keccak and permutation models are adapted from leanVM's `formal/`.

@@ -284,7 +284,7 @@ theorem liftsC_sign (sk : SecretKey) (m : Bytes) :
 theorem liftsC_verifyLayer (P : Bytes) (index layer : ℕ) (M sig : Bytes) :
     LiftsC σ (verifyLayer P index layer M sig)
       (Gen.verifyLayer (counted (hashesOf σ)) P index layer M sig) := by
-  unfold verifyLayer Gen.verifyLayer Gen.verifyLayerWith
+  unfold verifyLayer Gen.verifyLayer
   rcases position index layer with ⟨tree, leaf⟩
   exact (liftsC_wotsPkFromSig σ _ _ _ _ _ _).bind fun r ↦
     match r with
@@ -293,7 +293,7 @@ theorem liftsC_verifyLayer (P : Bytes) (index layer : ℕ) (M sig : Bytes) :
 
 theorem liftsC_verify (pk m sig : Bytes) :
     LiftsC σ (verify pk m sig) (Gen.verify (counted (hashesOf σ)) pk m sig) := by
-  unfold verify Gen.verify Gen.verifyWith
+  unfold verify Gen.verify
   refine LiftsC.ite (LiftsC.of_pure _) ((liftsC_digest σ _ _ _ _).bind fun ⟨index, indices⟩ ↦ ?_)
   dsimp only
   rcases position index 0 with ⟨tree, leaf⟩

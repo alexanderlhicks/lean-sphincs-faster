@@ -97,6 +97,23 @@ example (key : Spec.SecretKey) (message : List UInt8) :
       (Spec.sign key message) = .ok (Id.run (Spec.Gen.sign Fast.hashes key message)) :=
   Implementation.sign_eq_reviewed key message
 
+example (seed : List UInt8) (height : Nat) :
+    simulateQ (Spec.Forward.forwardOnly Keccak.keccakF1600) (Spec.keygen seed height) =
+      .ok ((Fast.prepare seed height).map id Fast.PreparedKey.toSecretKey) :=
+  Implementation.prepare_eq_reviewed seed height
+
+example (key : Fast.PreparedKey) (message : List UInt8) :
+    simulateQ (Spec.Forward.forwardOnly Keccak.keccakF1600) (Spec.sign key.toSecretKey message) =
+      .ok (Fast.signPrepared key message) :=
+  Implementation.prepared_sign_eq_reviewed key message
+
+example {F : Type → Type} [Monad F] (hashes : Spec.Hashes F)
+    (pk message signature : List UInt8) :
+    Fast.Driver.verifyWith hashes List.length (fun xs n ↦ xs.take n) (fun xs n ↦ xs.drop n) id (· == ·)
+      (Spec.Gen.verifyLayer hashes) (Spec.Gen.forsPkFromSig hashes) pk message signature =
+      Spec.Gen.verify hashes pk message signature :=
+  Fast.driver_eq_reference hashes pk message signature
+
 example (data : List UInt8) :
     simulateQ (Spec.Forward.forwardOnly Keccak.keccakF1600)
       (Spec.keccak256 data) = .ok (Id.run (Fast.hashes.keccak256 data)) :=

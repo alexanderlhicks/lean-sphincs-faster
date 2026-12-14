@@ -72,7 +72,7 @@ theorem parentHash_eq (P left right : Bytes) (layer tree kind keypair z i : Nat)
   rw [treePrefix_words]
   exact shortDigest_eq _ (by simp [hP, hl, hr, adrs, be_length, N, Keccak.rate])
 
-private theorem leafHash_eq (P value : Bytes) (layer tree kind keypair z i : Nat)
+theorem leafHash_eq (P value : Bytes) (layer tree kind keypair z i : Nat)
     (hP : P.length = N) (hv : value.length = N) :
     writeNode (chainStep (withHeight (singleInit (treePrefix P layer tree kind keypair).toArray) z)
       (readNode value) i) = Gen.th hashes P (adrs layer tree kind keypair z i) value := by
@@ -83,76 +83,5 @@ private theorem leafHash_eq (P value : Bytes) (layer tree kind keypair z i : Nat
   change (Keccak.digestBytes (singleDigest (_ ++ be 4 i ++ value))).take N = _
   rw [treePrefix_words]
   exact shortDigest_eq _ (by simp [hP, hv, adrs, be_length, N, Keccak.rate])
-
-private theorem climbStep_eq (P value : Bytes) (layer tree kind keypair leaf : Nat)
-    (indexAt : Nat → Nat → Nat) (entry : Bytes × Nat)
-    (hP : P.length = N) (hv : value.length = N) (hs : entry.1.length = N) :
-    writeNode (climbStep (singleInit (treePrefix P layer tree kind keypair).toArray)
-      indexAt leaf (readNode value) entry) =
-      Gen.th hashes P
-        (adrs layer tree kind keypair (entry.2 + 1) (indexAt (entry.2 + 1) (leaf / 2 ^ (entry.2 + 1))))
-        (if leaf / 2 ^ entry.2 % 2 = 0 then value ++ entry.1 else entry.1 ++ value) := by
-  rcases entry with ⟨sibling, z⟩
-  dsimp only [climbStep]
-  split <;> rename_i h
-  · simpa only [h, ↓reduceIte] using parentHash_eq P value sibling layer tree kind keypair _ _ hP hv hs
-  · simpa only [h, ↓reduceIte] using parentHash_eq P sibling value layer tree kind keypair _ _ hP hs hv
-
-private theorem foldClimb_eq (P : Bytes) (layer tree kind keypair leaf : Nat)
-    (indexAt : Nat → Nat → Nat) (steps : List (Bytes × Nat)) (node : Node)
-    (hP : P.length = N) (hs : ∀ entry ∈ steps, entry.1.length = N) :
-    writeNode (steps.foldl (climbStep (singleInit (treePrefix P layer tree kind keypair).toArray)
-      indexAt leaf) node) =
-    steps.foldlM (fun value (sibling, z) ↦ Gen.th hashes P
-      (adrs layer tree kind keypair (z + 1) (indexAt (z + 1) (leaf / 2 ^ (z + 1))))
-      (if leaf / 2 ^ z % 2 = 0 then value ++ sibling else sibling ++ value)) (writeNode node) := by
-  induction steps generalizing node with
-  | nil => rfl
-  | cons entry rest ih =>
-    rcases entry with ⟨sibling, z⟩
-    rw [List.foldl_cons, List.foldlM_cons]
-    have he := climbStep_eq P (writeNode node) layer tree kind keypair leaf indexAt (sibling, z) hP
-      (writeNode_length node) (hs _ (by simp))
-    rw [readNode_writeNode] at he
-    dsimp only at he ⊢
-    rw [← he]
-    exact ih _ (fun entry he ↦ hs _ (List.mem_cons_of_mem _ he))
-
-private theorem path_lengths (path : List Bytes)
-    (h : path.all (fun sibling ↦ sibling.length == N) = true) :
-    ∀ entry ∈ path.zipIdx, entry.1.length = N := by
-  intro entry he
-  exact beq_iff_eq.mp (List.all_eq_true.mp h _ (List.fst_mem_of_mem_zipIdx he))
-
-theorem treeClimb_eq (P : Bytes) (layer tree leaf : Nat) (value : Bytes) (path : List Bytes) :
-    treeClimb P layer tree leaf value path = Gen.climb (Gen.treeNode hashes P layer tree) value leaf path := by
-  unfold treeClimb
-  split
-  · rename_i h
-    have hs := path_lengths path h.2.2
-    unfold Gen.climb Gen.treeNode
-    generalize path.zipIdx = steps at hs ⊢
-    cases steps with
-    | nil => rfl
-    | cons first rest =>
-      dsimp only
-      rw [List.foldlM_cons, foldClimb_eq P layer tree TREE 0 leaf (fun _ index ↦ index) _ _ h.1
-        (fun entry he ↦ hs _ (List.mem_cons_of_mem _ he))]
-      rw [climbStep_eq P value layer tree TREE 0 leaf (fun _ index ↦ index) first h.1 h.2.1 (hs _ (by simp))]
-      rfl
-  · rfl
-
-theorem forsOpeningRoot_eq (P : Bytes) (tree keypair treeNumber leaf : Nat) (opening : Bytes) :
-    forsOpeningRoot P tree keypair treeNumber leaf opening =
-      Gen.forsOpeningRoot hashes P tree keypair treeNumber leaf opening := by
-  unfold forsOpeningRoot
-  dsimp only
-  split
-  · rename_i h
-    unfold Gen.forsOpeningRoot Gen.climb Gen.forsNode
-    rw [foldClimb_eq P 0 tree FORS_TREE keypair leaf (forsIndex treeNumber) _ _ h.1 (path_lengths _ h.2.2),
-      leafHash_eq _ _ _ _ _ _ _ _ h.1 h.2.1]
-    rfl
-  · rfl
 
 end leanSphincs.Fast
