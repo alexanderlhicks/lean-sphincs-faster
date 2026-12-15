@@ -8,9 +8,13 @@ To review the formally verified proofs, read the following three folders:
 | [`Model/`](Model) | The random permutation model, what a signature scheme is, correctness, strong unforgeability, the costs of the honest parties. |
 | [`Scheme/Core/`](Scheme/Core) | The Init-only reference for leanSPHINCS, Keccak-f, Keccak-256 and SHAKE256. |
 | [`Scheme/Spec.lean`](Scheme/Spec.lean) | The reference algorithms instantiated with the model's oracle hashes. |
+| [`Audit/`](Audit) | The scheme as the audit of `28e21de` reviewed it, word for word, and the proof that `Scheme/` computes the same. See [AUDIT-DELTA.md](AUDIT-DELTA.md). |
 
 Reviewing `Statements/` and `Model/` shows that there is a scheme with the properties of the theorems. Reviewing
 `Scheme/` tells you which scheme that is.
+
+[MAINTENANCE.md](MAINTENANCE.md) lists what each check guarantees, where it runs, and the rules for changing
+the reference.
 
 ## Theorems
 
@@ -67,6 +71,7 @@ lake build            # every proof
 The build also runs `AxiomsCheck.lean` (the theorems, and every module `leanSphincs.lean` imports, use only
 `propext`, `Classical.choice` and `Quot.sound`), `StatementsCheck.lean` (the statements and the definitions they
 are stated with are the ones written there) and the known answers of `Tests/`.
+`python3 scripts/check_audit_copy.py` checks that `Audit/Pin28e21de/` is the audited text.
 
 `python3 scripts/certificates.py regen` regenerates every certificate file in `Proof/Certificates/H28/`
 (`B28` at 32,610,000 signatures, `B20` at 340,000 signatures including its tail heavy cover) and
@@ -130,13 +135,25 @@ Foundry and solc 0.8.39). This mode includes the cases whose keys and messages f
 
 ### Differential campaign
 
-The generator cycles through signature regions and key and message fields, using a seed to choose
-the fixture, offset, and replacement. The reference reports the branch it actually reached.
-The report counts reach by branch and mutation kind. Generate a Markdown table with
-`--coverage-table FILE`. The top path is split into levels 0 through 9 and levels 10 through 17.
-A separate surrogate mutation uses only standard-profile fixtures, where those upper siblings
-stand in for pruned subtrees. Top-path changes can reach the final root comparison because the
-verifier reads them after its last WOTS counter check.
+The campaign has two stages. `scripts/fuzz_sign.py` generates keys from seeded 32-byte seeds and
+signs seeded messages. Fast Lean, `evm/sphincs.py` and leanVM must return the same public keys and
+signatures, and the native reference runner repeats a configurable subset. leanVM and
+`sphincs.py` sign only with the standard profile. Every fresh signature must then pass all four
+verifiers. The first two key seeds are all-zero and all-`ff`, and the first key also signs
+all-zero, all-`ff` and wrong-length messages.
+
+`scripts/fuzz_verify.py` then mutates valid signatures, keys and messages. It cycles through
+signature regions and key and message fields, using the seed to choose the fixture, offset, and
+replacement. `--extra-corpus` adds the fresh signatures from the first stage as fixtures. The
+reference reports the branch it actually reached, and the report counts reach by branch and
+mutation kind. Generate a Markdown table with `--coverage-table FILE`. The top path is split into
+levels 0 through 9 and levels 10 through 17. A separate surrogate mutation uses only
+standard-profile fixtures, where those upper siblings stand in for pruned subtrees. Top-path
+changes can reach the final root comparison because the verifier reads them after its last WOTS
+counter check. A `counterRegrind` mutation replaces one layer's WOTS counter by another whose
+digits also sum to T, so every per-layer digit check still passes. The changed layer's chains
+start from the wrong positions, and the next layer's digit check, or the root comparison after
+the top layer, must reject.
 
 The campaign requires PyCryptodome. The command below builds the leanVM comparator on x86-64 Linux
 from the [leanVM bindings 0.23.0 release](https://github.com/leanEthereum/leanVM/releases/tag/bindings-v0.23.0),
@@ -149,22 +166,33 @@ gh release download bindings-v0.23.0 --repo leanEthereum/leanVM \
   --pattern lean-pq-zig-0.23.0.tar.gz --dir .lake
 (cd .lake && echo '1d7e10968c1371f201dfe49d6bcb027bf1f64468c997297dd0c20bcfa272cea7  lean-pq-zig-0.23.0.tar.gz' | sha256sum -c -)
 tar -xzf .lake/lean-pq-zig-0.23.0.tar.gz -C .lake
-cc -shared -Wl,-u,lpq_sphincs_verify -o .lake/libleanvm-sphincs.so \
-  .lake/lean-pq-zig-0.23.0/native/x86_64-linux-gnu/liblean_pq_native.a -ldl -lpthread -lm
-python3 scripts/fuzz_verify.py --seed 829 --mutations 16384 --workers 7 \
-  --leanvm .lake/libleanvm-sphincs.so --solidity \
+cc -shared -Wl,--whole-archive .lake/lean-pq-zig-0.23.0/native/x86_64-linux-gnu/liblean_pq_native.a \
+  -Wl,--no-whole-archive -ldl -lpthread -lm -o .lake/libleanvm.so
+python3 scripts/fuzz_sign.py --seed 20261215 --keys 8 --automated-keys 1 --messages 6 \
+  --reference-messages 1 --workers 4 --leanvm .lake/libleanvm.so \
+  --emit-valid .lake/campaign/fresh-valid.jsonl --report Tests/SigningCampaign.md
+python3 scripts/fuzz_verify.py --seed 829 --mutations 16384 --workers 4 \
+  --extra-corpus .lake/campaign/fresh-valid.jsonl --leanvm .lake/libleanvm.so --solidity \
   --coverage-table Tests/VerificationCoverage.md
 ```
 
-The campaign appends disagreements to `.lake/verify-mismatches.jsonl`, with the original request,
-reference result and branch, and comparator answers. Pass `--replay` with that file to rerun those
-requests. The typed Solidity ABI omits requests with keys or messages of the wrong length.
+Each stage appends disagreements to a mismatch file under `.lake`, with the original request and
+every answer. Pass `--replay` with that file to rerun those requests. The typed Solidity ABI omits
+requests with keys or messages of the wrong length.
 
-The seed-829 run with 16,384 mutations and six valid controls reached all seven reject classes.
-It found no disagreements in 16,390 comparisons per byte-level verifier and 14,752 comparisons
-through the Solidity ABI. The [region-by-exit table](Tests/VerificationCoverage.md) records where
-each mutation proceeded, including 819 final-root rejections for each top-path half and for
-standard-profile surrogates.
+The seed-20261215 signing run generated nine keys and made 57 signing requests. It found no
+disagreements: eight public keys and 51 signatures or refusals each from leanVM and `sphincs.py`,
+one key and one signature from the reference runner, and 54 fresh signatures accepted by all four
+verifiers ([signing table](Tests/SigningCampaign.md)). The seed-829 verification run with 16,384
+mutations and 60 valid controls reached all seven reject classes. It found no disagreements in
+16,444 comparisons per byte-level verifier and 15,019 through the Solidity ABI. The
+[region-by-exit table](Tests/VerificationCoverage.md) records where each mutation stopped. Each
+`counterRegrind` row stopped at the check after the changed layer, except one layer-1 regrind
+whose wrong top-layer digits happened to sum to T and which was rejected at the root.
+
+`.github/workflows/formal-campaign.yml` runs both stages every night with the date as the seed, six
+keys and six messages per key, and 8,192 verification mutations, and uploads the reports and any
+mismatches. It runs a short version on pull requests that change the campaign scripts.
 
 ### Verification benchmark
 
