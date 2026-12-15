@@ -1,4 +1,5 @@
 import leanSphincs
+import Audit.Migration
 
 /-!
 A check, not an assumption: this file adds no axiom and no declaration. It fails to build if a headline
@@ -857,6 +858,105 @@ example (T : @leanSphincs.ShakeTable leanSphincs.automatedUsersKey) (f : QueryIm
     leanSphincs.Security.Prefix.hashCalls f (@leanSphincs.Seeded.keygenFromSeed leanSphincs.automatedUsersKey
       (OracleComp leanSphincs.HashSpec) _ _ _ seed) = 142344192 :=
   @leanSphincs.Configurations.keygenCalls_h28_b28 leanSphincs.automatedUsersKey T rfl rfl rfl rfl f seed
+
+/-! ## The audited specification (audit pin `28e21de`)
+
+`Audit/Pin28e21de/` is the scheme as the audit reviewed it (`formal/scripts/check_audit_copy.py` checks the
+copy against the pin's git blob IDs). This tree's specification computes exactly what it computes: -/
+
+/--
+info: leanSphincs.Audit28e21de.Spec.keygen_eq : ∀ (S : leanSphincs.Audit28e21de.Spec.Bytes) (b : ℕ),
+  (fun r => (r.1, r.2.current)) <$> leanSphincs.Audit28e21de.Spec.keygen S b = leanSphincs.Spec.keygen S b
+-/
+#guard_msgs (whitespace := lax) in
+#check @leanSphincs.Audit28e21de.Spec.keygen_eq
+
+/--
+info: leanSphincs.Audit28e21de.Spec.sign_eq : ∀ (sk : leanSphincs.Audit28e21de.Spec.SecretKey)
+  (m : leanSphincs.Audit28e21de.Spec.Bytes),
+  leanSphincs.Audit28e21de.Spec.sign sk m = leanSphincs.Spec.sign sk.current m
+-/
+#guard_msgs (whitespace := lax) in
+#check @leanSphincs.Audit28e21de.Spec.sign_eq
+
+/-- info: leanSphincs.Audit28e21de.Spec.verify_eq : leanSphincs.Audit28e21de.Spec.verify = leanSphincs.Spec.verify -/
+#guard_msgs (whitespace := lax) in
+#check @leanSphincs.Audit28e21de.Spec.verify_eq
+
+/--
+info: def leanSphincs.Audit28e21de.Spec.SecretKey.current : leanSphincs.Audit28e21de.Spec.SecretKey →
+  leanSphincs.Spec.SecretKey :=
+fun sk =>
+  { S := sk.S, P := sk.P, prf := sk.prf, root := sk.root, b := sk.b, kept := sk.kept, surrogates := sk.surrogates }
+-/
+#guard_msgs (whitespace := lax) in
+#print leanSphincs.Audit28e21de.Spec.SecretKey.current
+
+/-! The parameters, domain strings, address types and encoders of the specification, by value. -/
+
+example : leanSphincs.Spec.Bytes = List UInt8 := rfl
+example : leanSphincs.Model.KeccakState = Vector UInt64 25 := rfl
+example : leanSphincs.Spec.N = 18 := rfl
+example : leanSphincs.Spec.LAYERS = [5, 5, 18] := rfl
+example : leanSphincs.Spec.K = 16 := rfl
+example : leanSphincs.Spec.A = 10 := rfl
+example : leanSphincs.Spec.V = 36 := rfl
+example : leanSphincs.Spec.W = 16 := rfl
+example : leanSphincs.Spec.T = 340 := rfl
+example : leanSphincs.Spec.MSG_LEN = 36 := rfl
+example : leanSphincs.Spec.SIG = 5646 := rfl
+example : leanSphincs.Spec.ATTEMPTS = 4294967296 := rfl
+example : leanSphincs.Spec.Profile.standard.limit = 340000 := rfl
+example : leanSphincs.Spec.Profile.automated.limit = 32610000 := rfl
+example : leanSphincs.Spec.TAG = "leanSPHINCS".toUTF8.toList := rfl
+example : leanSphincs.Spec.CONTEXT = "leanSPHINCS:n18:h5.5.18:k16a10w16v36T340".toUTF8.toList := rfl
+example : leanSphincs.Spec.FRAME = [0x00, 0x28] ++ "leanSPHINCS:n18:h5.5.18:k16a10w16v36T340".toUTF8.toList := rfl
+example : (leanSphincs.Spec.CHAIN, leanSphincs.Spec.WOTS_PK, leanSphincs.Spec.TREE, leanSphincs.Spec.FORS_TREE,
+    leanSphincs.Spec.FORS_ROOTS, leanSphincs.Spec.WOTS_PRF, leanSphincs.Spec.FORS_PRF, leanSphincs.Spec.ENCODING,
+    leanSphincs.Spec.SURROGATE, leanSphincs.Spec.KEYS) = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9) := rfl
+
+/--
+info: def leanSphincs.Spec.adrs : ℕ → ℕ → ℕ → optParam ℕ 0 → optParam ℕ 0 → optParam ℕ 0 → leanSphincs.Spec.Bytes :=
+fun layer tree typ keypair word2 word3 =>
+  leanSphincs.Spec.be 1 layer ++ leanSphincs.Spec.be 8 tree ++ leanSphincs.Spec.be 1 typ ++
+        leanSphincs.Spec.be 4 keypair ++
+      leanSphincs.Spec.be 4 word2 ++
+    leanSphincs.Spec.be 4 word3
+-/
+#guard_msgs (whitespace := lax) in
+#print leanSphincs.Spec.adrs
+
+/--
+info: def leanSphincs.Spec.be : ℕ → ℕ → leanSphincs.Spec.Bytes :=
+fun width x => List.map (fun i => (x / 256 ^ i).toUInt8) (List.range width).reverse
+-/
+#guard_msgs (whitespace := lax) in
+#print leanSphincs.Spec.be
+
+/--
+info: def leanSphincs.Spec.toNat : leanSphincs.Spec.Bytes → ℕ :=
+fun x => List.foldl (fun n byte => 256 * n + byte.toNat) 0 x
+-/
+#guard_msgs (whitespace := lax) in
+#print leanSphincs.Spec.toNat
+
+/--
+info: structure leanSphincs.Spec.SecretKey : Type
+number of parameters: 0
+fields:
+  leanSphincs.Spec.SecretKey.S : leanSphincs.Spec.Bytes
+  leanSphincs.Spec.SecretKey.P : leanSphincs.Spec.Bytes
+  leanSphincs.Spec.SecretKey.prf : leanSphincs.Spec.Bytes
+  leanSphincs.Spec.SecretKey.root : leanSphincs.Spec.Bytes
+  leanSphincs.Spec.SecretKey.b : ℕ
+  leanSphincs.Spec.SecretKey.kept : List (List leanSphincs.Spec.Bytes)
+  leanSphincs.Spec.SecretKey.surrogates : List leanSphincs.Spec.Bytes
+constructor:
+  leanSphincs.Spec.SecretKey.mk (S P prf root : leanSphincs.Spec.Bytes) (b : ℕ)
+    (kept : List (List leanSphincs.Spec.Bytes)) (surrogates : List leanSphincs.Spec.Bytes) : leanSphincs.Spec.SecretKey
+-/
+#guard_msgs (whitespace := lax) in
+#print leanSphincs.Spec.SecretKey
 
 /-! ## The kernel checks every proof
 
