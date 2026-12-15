@@ -57,6 +57,40 @@ def regions():
     return ranges
 
 
+def layer_inputs(pk, message, signature):
+    """For each hypertree layer: its tree, leaf, the message its one-time key signs, and its counter's offset."""
+    P, root = pk[:N], pk[N:]
+    index, indices = sphincs.digest(signature[:N], P, root, message)
+    at = N + K * (A + 1) * N
+    M = sphincs.fors_pk_from_sig(P, *sphincs.position(index, 0), indices, signature[N:at])
+    layers = []
+    for layer, height in enumerate(LAYERS):
+        tree, leaf = sphincs.position(index, layer)
+        layers.append((tree, leaf, M, at))
+        M = sphincs.wots_pk_from_sig(P, layer, tree, leaf, M, signature[at:at + 4 + V * N])
+        if M is None:
+            raise ValueError("a regrind base must be a valid signature")
+        M = sphincs.climb(M, leaf, sphincs.chunks(signature[at + 4 + V * N:at + 4 + V * N + height * N], N),
+                          sphincs.tree_node(P, layer, tree))
+        at += 4 + V * N + height * N
+    return layers
+
+
+def regrind(request, layer, rng):
+    """Replace the counter of `layer` by another counter whose digits also sum to T. The layer's chains then
+    run from the wrong positions: the next layer's digit check, or the final root comparison, must reject."""
+    pk, message, signature = (bytes.fromhex(request[field]) for field in FIELDS)
+    tree, leaf, M, at = layer_inputs(pk, message, signature)[layer]
+    original = signature[at:at + 4]
+    counter = rng.randrange(2**32)
+    while True:
+        candidate = counter.to_bytes(4, "big")
+        if candidate != original and sum(sphincs.digits(pk[:N], layer, tree, leaf, M, candidate)) == sphincs.T:
+            break
+        counter = (counter + 1) % 2**32
+    return {**request, "signature": (signature[:at] + candidate + signature[at + 4:]).hex()}
+
+
 def mutations(corpus, rng, count):
     valid = [row for row in corpus if row["request"]["op"] == "verify" and row["expected"] is True]
     bases = [row["request"] for row in valid]
@@ -70,6 +104,8 @@ def mutations(corpus, rng, count):
         by_kind.setdefault(kind, []).append((field, lo, hi))
     if standard:
         by_kind["surrogate"] = by_kind["topPathHigh"]
+    for layer in range(len(LAYERS)):
+        by_kind[f"counterRegrind{layer}"] = [("signature", layer, None)]
     kinds = list(by_kind)
     for i in range(count):
         if i % len(kinds) == 0:
@@ -77,6 +113,9 @@ def mutations(corpus, rng, count):
         kind = kinds[i % len(kinds)]
         field, lo, hi = rng.choice(by_kind[kind])
         request = rng.choice(standard if kind == "surrogate" else bases).copy()
+        if kind.startswith("counterRegrind"):
+            yield kind, regrind(request, lo, rng)
+            continue
         data = bytearray.fromhex(request[field])
         if lo is None:
             if rng.randrange(2):
@@ -144,7 +183,9 @@ def write_coverage_table(path, by_kind):
     lines = [
         "# Verification regions and observed exits", "",
         "Rows identify the region changed. Columns count the exit reported by the reference runner.",
-        "The surrogate row uses only standard-profile fixtures. The high top-path row uses any fixture.", "",
+        "The surrogate row uses only standard-profile fixtures. The high top-path row uses any fixture.",
+        "A `counterRegrind` row replaces one layer's WOTS counter by another whose digits also sum to T, so the",
+        "layer's chains run from the wrong positions and a later check must reject.", "",
         "| Region | " + " | ".join(branches) + " | Total |",
         "| --- | " + " | ".join(["---:"] * (len(branches) + 1)) + " |",
     ]
@@ -161,6 +202,8 @@ def write_coverage_table(path, by_kind):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corpus", type=Path, default=FORMAL / "Tests/RunnerCorpus.jsonl")
+    parser.add_argument("--extra-corpus", type=Path, action="append", default=[],
+                        help="more verification rows, such as the fresh signatures of fuzz_sign.py --emit-valid")
     parser.add_argument("--replay", type=Path, help="re-evaluate saved requests in every selected verifier")
     parser.add_argument("--seed", type=int, default=829)
     parser.add_argument("--mutations", type=int, default=4096)
@@ -177,7 +220,8 @@ def main():
     if args.replay:
         cases = list(replay_cases(args.replay))
     else:
-        corpus = [json.loads(line) for line in args.corpus.read_text().splitlines()]
+        corpus = [json.loads(line) for path in [args.corpus, *args.extra_corpus]
+                  for line in path.read_text().splitlines()]
         cases = list(mutations(corpus, random.Random(args.seed), args.mutations))
     if not cases:
         parser.error("no verification cases")
