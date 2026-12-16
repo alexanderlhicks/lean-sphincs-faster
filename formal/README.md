@@ -138,8 +138,10 @@ Foundry and solc 0.8.39). This mode includes the cases whose keys and messages f
 
 ### Shared tooling
 
-The shared [SHAKE256 implementation](vendor/hashsig-tools/HashSigTools/Fast/Shake.lean) reads
-bytes directly from lanes. Its [proof](vendor/hashsig-tools/HashSigTools/Proof/Shake.lean) covers
+The [packed permutation](vendor/hashsig-tools/HashSigTools/Fast/Keccak.lean) groups the
+24 rounds into six calls of four rounds each. Keccak and SHAKE consume full 136-byte
+blocks directly from the input list. The [SHAKE256 implementation](vendor/hashsig-tools/HashSigTools/Fast/Shake.lean)
+writes output bytes directly from packed lanes. Its [proof](vendor/hashsig-tools/HashSigTools/Proof/Shake.lean) covers
 all input and output lengths. The readable and packed Keccak code, refinement proofs, line protocol, import
 policy, and the Python campaign infrastructure live in
 [`lean-hashsig-tools`](https://github.com/alexanderlhicks/lean-hashsig-tools).
@@ -208,14 +210,14 @@ contains the 36 bytes 0 through 35. Each subsequent sample increments the first 
 
 ```sh
 lake build fast
-PYTHONPATH=vendor/hashsig-tools/python taskset -c 3 python3 -m hashsig_tools.benchmark sphincs \
+PYTHONPATH=vendor/hashsig-tools/python taskset -c 11 python3 -m hashsig_tools.benchmark sphincs \
   --runs 7 --keygens 3 --leanvm .lake/libleanvm.so
 ```
 
-On one pinned CPU the median of three key generations fell from 985 ms to 750 ms,
-compared with 77.8 ms for leanVM. The median of seven signatures fell from 393 ms
-to 166 ms, compared with 90.3 ms for leanVM. The public key and all seven signatures
-matched byte for byte.
+On CPU 11 the median of three standard key generations fell from 743 ms to
+638 ms, compared with 64.7 ms for leanVM. The median of seven signatures fell
+from 150 ms to 120 ms, compared with 78.7 ms for leanVM. The public key and all
+seven signatures matched byte for byte.
 
 Use an available core and the leanVM 0.23.0 library built above. Omit `--leanvm` for Lean
 alone or pass `--runner PATH` to time an earlier binary. The Lean timings include a JSON
@@ -226,7 +228,7 @@ samples are indicative. The native verification benchmark below times Lean witho
 
 ```sh
 lake build benchVerify
-taskset -c 0 .lake/build/bin/benchVerify Tests/RunnerCorpus.jsonl --check
+taskset -c 11 .lake/build/bin/benchVerify Tests/RunnerCorpus.jsonl --check
 ```
 
 The benchmark warms each valid signature, reports the median of 60 full verifications, and
@@ -234,12 +236,16 @@ times the signature buffer, digest, FORS, WOTS, hypertree climbs, and root compa
 The phase clocks instrument the same recovery functions as the fast runner. The baseline uses
 fast hashes with the reference verification algorithm.
 
-Across three runs on one pinned CPU, a shared-template WOTS chain step took 0.88–0.90 µs
-and a packed permutation took 0.83–0.87 µs. The six valid fixtures gave medians of
-1.18–1.43 ms against an 829-permutation floor of 0.69–0.72 ms. The additional 0.46–0.71 ms
-includes address preparation, digit handling, compression overhead and traversal.
-The `--check` budget is three times the measured floor to cover the full-path cost and modest
-run-to-run variation. Run it on an idle pinned core. Hosted CI runs the proofs, import guards, and
+We alternated previous and current binaries for six paired runs, three pinned to CPU 11
+and three to CPU 17. Taking the median across runs per fixture and then across the six
+fixtures, verification fell from 1.28 ms to 1.10 ms. The current fixture medians ranged
+from 1.06 to 1.17 ms. A WOTS chain step took 0.81 µs and a packed permutation took
+0.72 µs, giving a median 829-permutation floor of 0.60 ms.
+
+The machine was shared. One run of each binary exceeded the timing budget. Both
+samples are included in these medians. The `--check` budget is three times the
+measured floor to cover the full-path cost and modest run-to-run variation.
+Run it on an idle pinned core. Hosted CI runs the proofs, import guards, and
 corpus replay with startup and memory limits, plus the directed WOTS regressions.
 
 ### Automated key generation
