@@ -6,6 +6,8 @@
 | --- | --- | --- |
 | `lake build` | `Formal` workflow, every push and pull request | a proof breaks; `StatementsCheck.lean` finds a headline statement, an implementation or audit equality, a parameter, a domain string or an encoder that is not the pinned one; `AxiomsCheck.lean` finds an axiom beyond `propext`, `Classical.choice` and `Quot.sound`; a `Tests/` known answer differs |
 | `scripts/CheckReferenceImports.lean`, `scripts/CheckFastImports.lean`, using the policy in `vendor/hashsig-tools/HashSigTools/Runner/ImportPolicy.lean` | `Formal` | a runner imports a module outside its allowed graph, links an `@[extern]` or `@[implemented_by]` override (other than Lean's generated constructor index), or the reference runner links a `@[csimp]` substitution |
+| `Tests/ReferenceRunnerCalls.lean`, `Tests/FastRunnerCalls.lean`, `Tests/Csimp.lean` | `Formal` (`lake build`) | a runner's compiled code reaches the other runner's Keccak permutation, or an `@[csimp]` substitution in `Fast/Csimp.lean` does not take effect or no longer replaces the reference expression it names |
+| `python3 -m hashsig_tools.linkcheck ref fast fast-native` | `Formal` | an executable contains a symbol defined by an archive outside the Lean toolchain |
 | `scripts/check_audit_copy.py` | `Formal` | `Audit/Pin28e21de/` is no longer the audited text |
 | `scripts/check_runners.py` on `Tests/RunnerCorpus.jsonl` and `Tests/SigningSearches.jsonl` | `Formal` | either native runner gives a different answer, uses over 128 MiB, or takes over 1 s to start |
 | `scripts/fuzz_sign.py`, `scripts/fuzz_verify.py` | `Formal differential campaign`: nightly with the date as seed, by hand with any seed, and a short run on pull requests that change the campaign | fast Lean, the reference runner, `evm/sphincs.py` and leanVM bindings 0.23.0 disagree on a public key, a signature, a refusal or a verdict; or a verifier exit goes unreached |
@@ -28,9 +30,12 @@ gate or the Solidity comparison passed: run those by hand before a release.
 - **Changing the reference without changing what it computes** (a clearer definition) must keep
   `Audit/Migration.lean` building, with its statements as pinned.
 - **No unchecked overrides.** Do not use `@[extern]`, `@[implemented_by]` or `native_decide` anywhere
-  either runner imports. `@[csimp]` is allowed only in `Fast/`, for same-type equalities with a proof.
+  either runner imports. `@[csimp]` is allowed only in `Fast/Csimp.lean`,
+  which neither runner imports, for same-type equalities with a proof.
 - **Every runner operation has a pinned theorem.** A new operation in `Runner/Protocol.lean` gets an
-  end-to-end equality in `Statements/Implementation.lean`, pinned in `StatementsCheck.lean`.
+  end-to-end equality in `Statements/Implementation.lean`, pinned in `StatementsCheck.lean`. List it in `Fast/README.md`.
+  If the reference has a function of the same type, add a `@[csimp]` theorem to `Fast/Csimp.lean`
+  and a probe to `Tests/Csimp.lean`.
 - **Every disagreement becomes a corpus case.** A campaign appends each mismatch, replayable, to
   `.lake/*-mismatches.jsonl`. Pass that file to `--replay`. Once the cause is understood, add the case
   to `Tests/RunnerCorpus.jsonl`.
@@ -61,6 +66,7 @@ Build, run the import checks and replay the corpora in both before committing.
 - a fast implementation in `Fast/`, with its equality proofs in `Proof/Fast/`;
 - runners that speak `HashSigTools.Runner.Protocol`;
 - import checks that call `HashSigTools.Runner.ImportPolicy`;
+- a `Fast/README.md` listing each runner operation's equality, a `Fast/Csimp.lean` that states them as `@[csimp]` theorems, and the compiled-call tests in `Tests/`;
 - a campaign built on `hashsig_tools.campaign` that supplies the scheme's mutations, exit labels and
   comparators.
 
