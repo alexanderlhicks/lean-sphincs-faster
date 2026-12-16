@@ -22,7 +22,7 @@ def lastChains (t u : Nat → Packed) (a b : Four Node) : Eight Node :=
     Chain8.run ⟨Chain8.templates t 32, Chain8.templates u 32⟩ ⟨a, b⟩ 0 (W - 1)
   else ⟨Chain8.batch4 t (W - 1) 32 a, Chain8.batch4 u (W - 1) 32 b⟩
 
-def leafBlocks (P : Bytes) (layer tree leaf : Nat) (t : Nat → Packed)
+def leafBlocksWith (pk : Packed) (t : Nat → Packed)
     (states : Blocks 4) (last : Four Node) : Blocks 5 :=
   let (a, b, c, d, e) := states
   let (x0, x1, x2, x3) := first32 t (W - 1) a b c d e
@@ -34,19 +34,29 @@ def leafBlocks (P : Bytes) (layer tree leaf : Nat) (t : Nat → Packed)
   let sixth := withNine last fun _ _ _ _ _ _ _ _ w8 ↦
     ⟨w8, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x8000000000000000,
       0, 0, 0, 0, 0, 0, 0, 0⟩
-  prependFour (n := 1) (P ++ adrs layer tree WOTS_PK leaf) x0 x1 x2 x3 (fifth, sixth)
+  prependPacked (n := 1) pk x0 x1 x2 x3 (fifth, sixth)
 
-def pairBlocks (P : Bytes) (layer tree i j : Nat) (a b : Blocks 4) : Blocks 5 × Blocks 5 :=
-  let t := withHeight (chainHeader P layer tree i)
-  let u := withHeight (chainHeader P layer tree j)
+def leafBlocks (P : Bytes) (layer tree leaf : Nat) (t : Nat → Packed)
+    (states : Blocks 4) (last : Four Node) : Blocks 5 :=
+  leafBlocksWith (readHeader (P ++ adrs layer tree WOTS_PK leaf)) t states last
+
+def pairBlocksWith (chain pk : Nat → Packed) (i j : Nat) (a b : Blocks 4) : Blocks 5 × Blocks 5 :=
+  let t := withHeight (chain i)
+  let u := withHeight (chain j)
   let last := lastChains t u (lastStarts a) (lastStarts b)
-  (leafBlocks P layer tree i t a last.lo, leafBlocks P layer tree j u b last.hi)
+  (leafBlocksWith (pk i) t a last.lo, leafBlocksWith (pk j) u b last.hi)
 
-def fourBlocks (P : Bytes) (layer tree : Nat) (xs : Four Nat) (ss : Four (Blocks 4)) :
+def pairBlocks (P : Bytes) (layer tree : Nat) : Nat → Nat → Blocks 4 → Blocks 4 → Blocks 5 × Blocks 5 :=
+  pairBlocksWith (chainHeader P layer tree) (fun i ↦ readHeader (P ++ adrs layer tree WOTS_PK i))
+
+def fourBlocksWith (chain pk : Nat → Packed) (xs : Four Nat) (ss : Four (Blocks 4)) :
     Four (Blocks 5) :=
-  let (a, b) := pairBlocks P layer tree xs.a xs.b ss.a ss.b
-  let (c, d) := pairBlocks P layer tree xs.c xs.d ss.c ss.d
+  let (a, b) := pairBlocksWith chain pk xs.a xs.b ss.a ss.b
+  let (c, d) := pairBlocksWith chain pk xs.c xs.d ss.c ss.d
   ⟨a, b, c, d⟩
+
+def fourBlocks (P : Bytes) (layer tree : Nat) : Four Nat → Four (Blocks 4) → Four (Blocks 5) :=
+  fourBlocksWith (chainHeader P layer tree) (fun i ↦ readHeader (P ++ adrs layer tree WOTS_PK i))
 
 /-- Run SHAKE and compression across eight leaves. Unusual public parameter
 lengths and multi-block SHAKE inputs retain the individual implementation. -/
