@@ -88,7 +88,7 @@ def campaign(seed, keys, messages, automated_keys):
     return jobs
 
 
-def run_job(job, library, reference_messages):
+def run_job(job, library, reference_messages, fast_runner="fast"):
     """Key generation and signing for one key in every implementation, then every verifier on each result."""
     profile, key_seed = job["profile"], job["seed"]
     leanvm = LeanVM(library) if library else None
@@ -97,7 +97,7 @@ def run_job(job, library, reference_messages):
     def count(name):
         comparisons[name] = comparisons.get(name, 0) + 1
 
-    with RunnerSession(BIN / "fast") as fast:
+    with RunnerSession(BIN / fast_runner) as fast:
         prepared = fast.request({"op": "prepare", "seed": key_seed.hex(), "profile": profile})
         pk = {"fast": prepared["pk"]}
         fast_signatures = [fast.request({"op": "sign", "key": prepared["key"], "message": m.hex()})
@@ -137,7 +137,7 @@ def run_job(job, library, reference_messages):
         rows.append(dict(kind="keygen", profile=profile, seed=key_seed.hex(), actual=pk))
 
     valid = []
-    with RunnerSession(BIN / "fast") as fast, RunnerSession(BIN / "ref") as ref:
+    with RunnerSession(BIN / fast_runner) as fast, RunnerSession(BIN / "ref") as ref:
         for m, outputs in zip(job["messages"], signatures, strict=True):
             for name in outputs:
                 count(f"sign/{name}")
@@ -200,6 +200,8 @@ def main():
     parser.add_argument("--reference-messages", type=int, default=0,
                         help="also generate each key and sign this many messages with the native reference runner")
     parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--fast-runner", choices=["fast", "fast-native"], default="fast",
+                        help="fast executable to compare; fast-native comes from python3 -m hashsig_tools.native")
     parser.add_argument("--leanvm", type=Path, help="shared library linked from leanVM bindings 0.23.0")
     parser.add_argument("--replay", type=Path, help="rerun the keys and messages of saved mismatches")
     parser.add_argument("--mismatches", type=Path, default=FORMAL / ".lake/sign-mismatches.jsonl")
@@ -218,7 +220,8 @@ def main():
     args.mismatches.parent.mkdir(parents=True, exist_ok=True)
     with args.mismatches.open("a", encoding="utf-8", buffering=1) as log, \
             ProcessPoolExecutor(max_workers=args.workers) as pool:
-        futures = [pool.submit(run_job, job, args.leanvm, args.reference_messages if job["index"] == 0 else 0)
+        futures = [pool.submit(run_job, job, args.leanvm, args.reference_messages if job["index"] == 0 else 0,
+                              args.fast_runner)
                    for job in jobs]
         for future in futures:
             result = future.result()
