@@ -2,7 +2,7 @@ module
 
 public import HashSigTools.Fast.Chains
 public import HashSigTools.Fast.Chain8
-public import Fast.SignChains
+public import Fast.Recover
 public import Fast.Counter
 public import Fast.Compression
 
@@ -53,11 +53,17 @@ def chain (P : Bytes) (layer tree leaf chainIndex : Nat) (value : Bytes) (start 
 
 /-- Group the starting digits by their two high bits. Keep the chain address
 from the signature even when its evaluation is moved to another batch. -/
-def recoverNodes (header : Packed) (ds : List Nat) (values : List Node) : List Node :=
+def recoverFour (header : Packed) (ds : List Nat) (values : List Node) : List Node :=
   let digits := ds.toArray
   let chains := values.zipIdx.map fun (v, i) ↦
     FastKeccak.Chain.mk i (digits[i]?.getD 0) v
   FastKeccak.Chain.recover (withHeight header) chainStep Chain18.run (W - 1) (if ds.isEmpty then 0 else 2) 2 chains
+
+def recoverNodes (header : Packed) (ds : List Nat) (values : List Node) : List Node :=
+  if Chain8.eightChains then
+    let digits := ds.toArray
+    Recover.run header (fun i ↦ digits[i]?.getD 0) (W - 1) values
+  else recoverFour header ds values
 
 def wotsPkNode (P S : Bytes) (layer tree leaf : Nat) : Node :=
   let input := P ++ adrs layer tree WOTS_PRF leaf ++ S

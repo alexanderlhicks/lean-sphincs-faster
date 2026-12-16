@@ -249,15 +249,25 @@ and counts, including zero.
 The proof covers the Lean definitions. Lean's compiler and LLVM generate the
 machine instructions and remain part of the trusted toolchain.
 
-The verifier groups the 36 WOTS chains in each layer by the top two bits of
-the starting digit. For each batch it advances the longer chains individually
-until all four have the same number of steps left. The
-[shared implementation](vendor/hashsig-tools/HashSigTools/Fast/Chains.lean)
-keeps the original address of each chain and restores signature order before
-compression. The [proof](vendor/hashsig-tools/HashSigTools/Proof/Chains.lean)
-covers arbitrary starting positions and incomplete batches. Key generation
-starts all chains at zero and skips grouping. The verifier reads the 36 WOTS
-digits directly from the first three digest lanes.
+The verifier reads the 36 WOTS digits from the first three digest lanes.
+On AVX-512, [eight-way recovery](Fast/Recover.lean) sorts the chains by
+starting digit, keeping each original chain index for the hash address.
+Each layer runs four batches of eight and one batch of four. An eight-way
+batch starts at the smallest digit in the batch and keeps the Keccak
+states interleaved. At each step a word mask selects the signature value
+for lanes that have yet to start, including those starting at that step.
+The final selection preserves a signature value with digit 15, which
+requires no hashing. Sorting by index restores the order for compression.
+
+The [portable path](vendor/hashsig-tools/HashSigTools/Fast/Chains.lean)
+groups chains by the top two bits of the digit. It advances longer chains
+individually until all four have the same number of steps left. Key
+generation starts all chains at zero and skips grouping.
+The [eight-way proof](Proof/Fast/Recover.lean) and
+[four-way proof](vendor/hashsig-tools/HashSigTools/Proof/Chains.lean) cover
+arbitrary starting positions and incomplete batches. The
+[verifier proof](Proof/Fast/Wots.lean) shows that either schedule produces
+the same ordered endpoints as scalar recovery.
 
 [Leaf generation](Fast/LeafBatch.lean) processes eight leaves together for
 key generation and for the WOTS trees built during signing. SPHINCS and XMSS
@@ -636,28 +646,42 @@ times the signature buffer, digest, FORS, WOTS, hypertree climbs, and root compa
 The phase clocks instrument the same recovery functions as the fast runner. The
 single-block column times the reference algorithm with fast hashes.
 
-The following measurements cover the change to the four-chain loop.
-The subsequent signing and key generation changes leave verification unchanged.
+To compare both schedules directly, run the following after building both binaries.
 
-We rotated the four builds over eight rounds on a shared machine, four pinned
-to CPU 26 and four to CPU 18. The previous builds already used four-way Keccak
-but split each batch back into four states between chain steps. Each entry is
-the median across the six valid fixtures after taking the median across rounds
-for each fixture. Times are in microseconds. The phase clocks run separately,
-so their medians need not sum to the total.
+```sh
+taskset -c 11 .lake/build/bin/benchVerify --recovery
+taskset -c 11 .lake/build/bin/benchVerify-native --recovery
+```
 
-| Verifier | Full verification (µs) | FORS (µs) | WOTS (µs) | Hypertree climbs (µs) |
-| --- | ---: | ---: | ---: | ---: |
-| Previous portable | 1229.50 | 291.75 | 686.75 | 61.75 |
-| Current portable | 1050.75 | 277.25 | 636.25 | 59.75 |
-| Previous host CPU | 825.00 | 187.25 | 474.25 | 55.25 |
-| Current host CPU | 696.25 | 161.25 | 379.75 | 50.25 |
+This check compares ordered endpoints with scalar recovery for lengths 0–44,
+tied starts, missing digits and out-of-range digits. It then alternates the
+two schedules for 100 timed rounds after warmup. Each round covers one layer
+of 36 chains with 200 steps in total. Eight-way recovery took 25–31% less
+time on four pinned cores in the AVX-512 build. Four-way recovery won on
+all four cores in the portable build. CI runs both checks without a timing
+threshold.
 
-The host build took about 16% less time overall. Load varied and these timings
-are indicative. All runs in this comparison passed the unchanged `--check`
-regression budget of three times the measured cost of 829 scalar permutations.
-Use an idle pinned core for this check. Hosted CI runs the proofs, import guards,
-and corpus replay with startup and memory limits, plus the directed WOTS regressions.
+For full verification we rotated the previous native build, the new native
+build and leanVM 0.23.0 over six rounds on each of CPUs 4, 16, 22 and 25
+on a shared AVX-512 host. Each row gives the median of 144 measurements
+across the six valid signatures in `Tests/RunnerCorpus.jsonl`. Each full
+measurement used four warmups and 60 timed calls. Lean phase measurements
+used six warmups and 50 timed calls in a separate pass. We called leanVM's
+`lpq_sphincs_verify` through Python `ctypes` with the same input bytes.
+Neither full timing includes JSON or process startup.
+
+| Verifier | Full verification (µs) | WOTS across three layers (µs) |
+| --- | ---: | ---: |
+| Lean native, four-way recovery | 595.0 | 327.5 |
+| Lean native, eight-way recovery | 521.5 | 222.0 |
+| leanVM 0.23.0 | 566.9 | — |
+
+Pairing by CPU, round and signature, the median reduction in Lean time
+was 14.1% overall and 32.4% for WOTS. A separate two-build run gave 11.5%
+and 30.9% respectively. Load varied and the call boundaries differ, so
+the small gap to leanVM is indicative. Both Lean builds passed the unchanged
+`--check` budget of three times the measured cost of 829 scalar permutations.
+Use an idle pinned core for this check.
 
 ### Automated key generation
 

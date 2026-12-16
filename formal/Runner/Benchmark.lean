@@ -355,7 +355,56 @@ private def benchWots : IO Unit := do
   let us := fun (xs : Array Nat) ↦ (xs.qsort (· < ·))[xs.size / 2]!.toFloat / 1000
   IO.println s!"WOTS ({trials} trials over 96 messages): counter {us search} µs, scalar values {us scalar} µs, batched values {us packed} µs"
 
+/-- Compare every addressed endpoint, including partial batches, inactive
+lanes, tied starts and missing digits. Exercise both kernels on every host. -/
+private def benchRecovery : IO Unit := do
+  let header := Fast.chainHeader ((List.range N).map Nat.toUInt8) 2 257 31
+  let nodes : List Fast.Node := (List.range (V + 8)).map fun i ↦
+    ⟨i.toUInt64 * 0x123456789abcdef, (131 * i + 71).toUInt64, (17 * i + 5).toUInt16⟩
+  let four := Fast.recoverFour header
+  let eight := fun (ds : List Nat) ↦
+    let digits := ds.toArray
+    Fast.Recover.run header (fun i ↦ digits[i]?.getD 0) (W - 1)
+  let check := fun (xs ys : List Fast.Node) ↦ do
+    unless xs.map Fast.writeNode == ys.map Fast.writeNode do
+      throw (IO.userError "WOTS endpoint order or value mismatch")
+  let checkDigits := fun (ds : List Nat) (vs : List Fast.Node) ↦ do
+    let expected := vs.zipIdx.map fun (v, i) ↦
+      let d := ds.getD i 0
+      Fast.chainNodesWith header i v (List.range' d (W - 1 - d))
+    check expected (four ds vs)
+    check expected (eight ds vs)
+    check expected (Fast.recoverNodes header ds vs)
+  for n in [:nodes.length + 1] do
+    checkDigits ((List.range n).map fun i ↦ (i * 11 + n) % W) (nodes.take n)
+  let values := nodes.take V
+  for d in [:W + 1] do
+    checkDigits (List.replicate V d) values
+  checkDigits [] values
+  checkDigits [0, 15, 1, 16, 2 ^ 32] values
+  -- Four copies sum to T, so each timed group requires 200 chain steps.
+  let pattern := [3, 15, 8, 11, 14, 9, 10, 5, 10]
+  let timed := fun (f : List Nat → List Fast.Node → List Fast.Node) ds ↦ do
+    let t ← IO.monoNanosNow
+    let ys := f ds values
+    return (ys, (← IO.monoNanosNow) - t)
+  let mut fours := #[]
+  let mut eights := #[]
+  for i in [:101] do
+    let ds := (List.range V).map fun j ↦ pattern.getD ((i + j * 7) % pattern.length) 0
+    unless ds.sum == T do throw (IO.userError "bad recovery benchmark digits")
+    let first := i % 2 == 0
+    let (a, t) ← timed (if first then four else eight) ds
+    let (b, u) ← timed (if first then eight else four) ds
+    check a b
+    if i > 0 then
+      fours := fours.push (if first then t else u)
+      eights := eights.push (if first then u else t)
+  let us := fun (xs : Array Nat) ↦ (xs.qsort (· < ·))[xs.size / 2]!.toFloat / 1000
+  IO.println s!"WOTS recovery ({V} chains): four {us fours} µs, eight {us eights} µs"
+
 def main (args : List String) : IO Unit := do
+  if args == ["--recovery"] then return ← benchRecovery
   if args == ["--wots"] then return ← benchWots
   if args == ["--randomizer"] then return ← benchRandomizer
   if args == ["--trees"] then return ← benchTrees
@@ -364,7 +413,7 @@ def main (args : List String) : IO Unit := do
   let (file, enforce) ← match args with
     | [file] => pure (file, false)
     | [file, "--check"] => pure (file, true)
-    | _ => throw (IO.userError "usage: benchVerify (--wots|--randomizer|--fors|--trees|--leaves|CORPUS [--check])")
+    | _ => throw (IO.userError "usage: benchVerify (--recovery|--wots|--randomizer|--fors|--trees|--leaves|CORPUS [--check])")
   let mut cases := #[]
   for line in ← IO.FS.lines file do
     match parseCase line with
