@@ -197,7 +197,14 @@ Each stage appends disagreements to a mismatch file under `.lake`, with the orig
 every answer. Pass `--replay` with that file to rerun those requests. The typed Solidity ABI omits
 requests with keys or messages of the wrong length.
 
-RESULTS-PLACEHOLDER
+The seed-20261215 signing run generated nine keys and made 57 signing requests. It found no
+disagreements: eight public keys and 51 signatures or refusals each from leanVM and `sphincs.py`,
+one key and one signature from the reference runner, and 54 fresh signatures accepted by all four
+verifiers ([signing table](Tests/SigningCampaign.md)). The seed-829 verification run with 16,384
+mutations, 60 valid controls and 180 regrinds reached all seven reject classes. It found no
+disagreements in 16,624 comparisons per byte-level verifier and 14,985 through the Solidity ABI.
+The [region-by-exit table](Tests/VerificationCoverage.md) records where each mutation stopped.
+Every `counterRegrind` case passed all digit checks and was rejected at the root.
 
 `.github/workflows/formal-campaign.yml` runs both stages every night with the date as the seed, six
 keys and six messages per key, and 8,192 verification mutations, and uploads the reports and any
