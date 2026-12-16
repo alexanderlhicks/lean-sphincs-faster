@@ -1,6 +1,7 @@
 module
 
 public import Fast.Nodes
+public import HashSigTools.Fast.Four
 
 @[expose] public section
 
@@ -56,8 +57,26 @@ def counterLoop (template : Sum Packed Bytes) :
     if digestWeight digest = T then some (counter, digestDigits digest)
     else counterLoop template attempts (counter + 1)
 
+def counterDigest4 (template : Sum Packed Bytes) (c : Nat) : Four Keccak.Digest256 :=
+  let counters : Four Nat := ⟨c, c + 1, c + 2, c + 3⟩
+  match template with
+  | .inl block => (permute4 (counters.map (setCounter block))).map packedDigest
+  | .inr _ => counters.map (counterDigest template)
+
+/-- Test up to four WOTS counters, returning the earliest matching digest. -/
+def counterLoop4 (template : Sum Packed Bytes) :
+    (attempts counter : Nat) → Option (Nat × List Nat)
+  | n + 4, c =>
+    let ds := counterDigest4 template c
+    if digestWeight ds.a = T then some (c, digestDigits ds.a)
+    else if digestWeight ds.b = T then some (c + 1, digestDigits ds.b)
+    else if digestWeight ds.c = T then some (c + 2, digestDigits ds.c)
+    else if digestWeight ds.d = T then some (c + 3, digestDigits ds.d)
+    else counterLoop4 template n (c + 4)
+  | n, c => counterLoop template n c
+
 def wotsCounter (P : Bytes) (layer tree leaf : Nat) (M : Bytes) (attempts counter : Nat) :
     Option (Nat × List Nat) :=
-  counterLoop (counterTemplate (P ++ adrs layer tree ENCODING leaf ++ M)) attempts counter
+  counterLoop4 (counterTemplate (P ++ adrs layer tree ENCODING leaf ++ M)) attempts counter
 
 end leanSphincs.Fast

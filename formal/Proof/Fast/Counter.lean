@@ -1,6 +1,7 @@
 module
 
 public import Fast.Counter
+public import HashSigTools.Proof.Four
 public import Proof.Fast.Nodes
 import Proof.Spec.BridgeSign
 
@@ -71,9 +72,39 @@ theorem digestWeight_eq (d : Keccak.Digest256) : digestWeight d = (digestDigits 
   simp only [digestWeight, wordWeight, byteWeight_eq, Nat.add_assoc]
   rfl
 
+attribute [local irreducible] packedDigest permute permute4 digestWeight digestDigits
+
+private theorem counterDigest4_eq (template : Sum Packed Bytes) (c : Nat) :
+    counterDigest4 template c = ⟨counterDigest template c, counterDigest template (c + 1),
+      counterDigest template (c + 2), counterDigest template (c + 3)⟩ := by
+  cases template with
+  | inl block => simp only [counterDigest4, permute4_eq, Four.map, counterDigest]
+  | inr data => rfl
+
+private theorem counterLoop4_step (template : Sum Packed Bytes) (n c : Nat) :
+    counterLoop4 template (n + 4) c =
+    let ds := counterDigest4 template c
+    if digestWeight ds.a = T then some (c, digestDigits ds.a)
+    else if digestWeight ds.b = T then some (c + 1, digestDigits ds.b)
+    else if digestWeight ds.c = T then some (c + 2, digestDigits ds.c)
+    else if digestWeight ds.d = T then some (c + 3, digestDigits ds.d)
+    else counterLoop4 template n (c + 4) := rfl
+
+attribute [local irreducible] counterDigest counterDigest4 in
+theorem counterLoop4_eq (template : Sum Packed Bytes) (n c : Nat) :
+    counterLoop4 template n c = counterLoop template n c := by
+  induction n using Nat.strongRecOn generalizing c with
+  | ind n ih =>
+    match n with
+    | 0 | 1 | 2 | 3 => rfl
+    | n + 4 =>
+      rw [counterLoop4_step]
+      simp only [counterDigest4_eq, ih n (by omega), counterLoop, Nat.add_assoc, Nat.reduceAdd]
+
 theorem wotsCounter_eq (P : Bytes) (layer tree leaf : Nat) (M : Bytes) (attempts counter : Nat) :
     wotsCounter P layer tree leaf M attempts counter = Gen.wotsCounter hashes P layer tree leaf M attempts counter := by
   unfold wotsCounter
+  rw [counterLoop4_eq]
   induction attempts generalizing counter with
   | zero => rfl
   | succ attempts ih =>

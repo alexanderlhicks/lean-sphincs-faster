@@ -145,6 +145,8 @@ def check_solidity(cases, quiet=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corpus", type=Path, help="JSON-lines file of requests and expected responses")
+    parser.add_argument("--runner", choices=["fast", "fast-native"], default="fast",
+                        help="which optimized executable to check")
     parser.add_argument("--fast-only", action="store_true", help="skip the reference runner")
     parser.add_argument("--cases", type=Path)
     parser.add_argument("--expected", type=Path)
@@ -170,11 +172,11 @@ def main():
         cases = smoke_cases()
     if not args.fast_only:
         check(BIN / "ref", cases, args.max_rss_mib, args.max_startup_ms)
-    fast_cases = check(BIN / "fast", cases, args.max_rss_mib, args.max_startup_ms)
+    fast_cases = check(BIN / args.runner, cases, args.max_rss_mib, args.max_startup_ms)
     if args.python_mutations:
         differential = python_verification_cases(cases, args.python_mutations, args.seed)
         print(f"sphincs.py differential verification with {args.python_mutations} mutations and seed {args.seed}")
-        fast_cases = check(BIN / "fast", differential, args.max_rss_mib, args.max_startup_ms)
+        fast_cases = check(BIN / args.runner, differential, args.max_rss_mib, args.max_startup_ms)
     if args.solidity:
         check_solidity(fast_cases)
 
