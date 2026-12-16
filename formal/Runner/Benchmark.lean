@@ -151,12 +151,49 @@ private def benchLeaves : IO Unit := do
   let us := fun (xs : Array Nat) ↦ (xs.qsort (· < ·))[xs.size / 2]!.toFloat / 1000
   IO.println s!"32 WOTS leaves: individual {us singles} µs, eight {us batches} µs"
 
+/-- Compare every unpacked secret with the continuous lane reader. Include
+partial batches and mixed input lengths across the SHAKE rate boundary. -/
+private def checkForsStreams : IO Unit := do
+  let input := fun c : Nat ↦ List.replicate (135 + c % 3) c.toUInt8
+  let entries := (List.range' 3 19).map fun c ↦ (c * 67, c)
+  let streams := Fast.Fors.derive input entries
+  unless streams.map Prod.fst == entries do throw (IO.userError "FORS tree order changed")
+  for ((_, c), groups) in streams do
+    let count := 2 ^ A / 4
+    let expected := ShakeChains.consume (fun _ ↦ id) 0 count (ShakeChains.lanes (input c) count)
+    let actual := groups.foldr Chain8.prepend []
+    unless actual.map Fast.writeNode == expected.map Fast.writeNode do
+      throw (IO.userError s!"FORS secret mismatch in tree {c}")
+    for s in [0, 3, 4, 67, 68, 1019, 1020, 1023, 1024] do
+      unless Fast.Fors.secret groups s == ((expected[s]?).map Fast.writeNode).getD [] do
+        throw (IO.userError s!"FORS secret selection mismatch at {s}")
+
+private def benchFors : IO Unit := do
+  checkForsStreams
+  let P := (List.range N).map Nat.toUInt8
+  let S := (List.range 32).map Nat.toUInt8
+  let indices := [0, 1, 2, 3, 4, 7, 8, 67, 68, 69, 511, 512, 1019, 1020, 1022, 1023]
+  for xs in [indices, [1024, 0, 0]] do
+    unless Fast.forsSign P S 257 31 xs == Id.run (Gen.forsSign Fast.hashes P S 257 31 xs) do
+      throw (IO.userError "FORS root or opening mismatch")
+  let mut times := #[]
+  for i in [:41] do
+    let start ← IO.monoNanosNow
+    let (root, sig) := Fast.forsSign P S (257 + i) 31 indices
+    let elapsed := (← IO.monoNanosNow) - start
+    unless root.length == N && sig.length == K * (A + 1) * N do
+      throw (IO.userError "bad FORS output length")
+    if i > 0 then times := times.push elapsed
+  let median := (times.qsort (· < ·))[times.size / 2]!
+  IO.println s!"FORS signing ({K} trees): {median.toFloat / 1000000} ms"
+
 def main (args : List String) : IO Unit := do
+  if args == ["--fors"] then return ← benchFors
   if args == ["--leaves"] then return ← benchLeaves
   let (file, enforce) ← match args with
     | [file] => pure (file, false)
     | [file, "--check"] => pure (file, true)
-    | _ => throw (IO.userError "usage: benchVerify --leaves or benchVerify CORPUS [--check]")
+    | _ => throw (IO.userError "usage: benchVerify --fors or --leaves or benchVerify CORPUS [--check]")
   let mut cases := #[]
   for line in ← IO.FS.lines file do
     match parseCase line with

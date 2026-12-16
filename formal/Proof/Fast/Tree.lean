@@ -1,7 +1,7 @@
 module
 
 public import Fast.Tree
-public import HashSigTools.Proof.Four
+public import HashSigTools.Proof.Eight
 public import Proof.Fast.Nodes
 import Mathlib.Tactic.IntervalCases
 
@@ -86,8 +86,9 @@ theorem leafHash_eq (P value : Bytes) (layer tree kind keypair z i : Nat)
   exact shortDigest_eq _ (by simp [hP, hv, adrs, be_length, N, Keccak.rate])
 
 theorem treeParent_eq (P : Bytes) (layer tree z i : Nat) (left right : Node) (hP : P.length = N) :
-    writeNode (digestNode (permute (treeParentBlock P layer tree z i left right))) =
+    writeNode (digestNode (permute ((treeParentLevel P layer tree z).block i left right))) =
       Gen.treeNode hashes P layer tree z i (writeNode left ++ writeNode right) := by
+  simp only [treeParentLevel, ParentLevel.block, Nat.zero_add]
   have h := parentHash_eq P (writeNode left) (writeNode right) layer tree TREE 0 z i hP
     (writeNode_length left) (writeNode_length right)
   rwa [readNode_writeNode, readNode_writeNode] at h
@@ -121,20 +122,37 @@ private theorem getD_writeNode (low : Array Node) (i : Nat) (hi : i < low.size) 
   rw [← Array.getElem_eq_getD _ (h := hi)]
   simp [List.getD_eq_getElem?_getD, List.getElem?_map, Array.getElem?_toList, getElem?_pos low i hi]
 
-private theorem parentLevel_eq (block : Nat → Node → Node → Packed) (low : Array Node) :
-    parentLevel block low = (List.range (low.size / 2)).map fun i ↦
-      digestNode (permute (block i (low.getD (2 * i) ⟨0, 0, 0⟩)
-        (low.getD (2 * i + 1) ⟨0, 0, 0⟩))) := by
-  unfold parentLevel
-  apply mapInFours_eq
-  intro xs
-  simp only [permute4_eq, Four.map]
+theorem hashEight_eq (xs : Eight Packed) :
+    hashEight xs = xs.map (fun x ↦ digestNode (permute x)) := by
+  unfold hashEight
+  split
+  · rw [Eight.permute8_eq]; rfl
+  · rw [permute4_eq, permute4_eq]; rfl
 
-theorem merkleNodes_eq (block : Nat → Nat → Node → Node → Packed)
+private theorem parentRange_eq (input : Nat → Packed) (start n : Nat) :
+    parentRange input start n =
+      (List.range' start n).map fun i ↦ digestNode (permute (input i)) := by
+  induction start, n using parentRange.induct input with
+  | case1 start n ih =>
+    rw [parentRange, hashEight_eq, ih]
+    rfl
+  | case2 start n h =>
+    rw [parentRange.eq_2 _ _ _ h]
+    apply mapInFours_eq
+    intro xs
+    simp only [permute4_eq, Four.map]
+
+private theorem parentLevel_eq (level : ParentLevel) (low : Array Node) :
+    parentLevel level low = (List.range (low.size / 2)).map fun i ↦
+      digestNode (permute (level.block i (low.getD (2 * i) ⟨0, 0, 0⟩)
+        (low.getD (2 * i + 1) ⟨0, 0, 0⟩))) := by
+  rw [parentLevel, parentRange_eq, List.range_eq_range']
+
+theorem merkleNodes_eq (level : Nat → ParentLevel)
     (hash : Nat → Nat → Bytes → Id Bytes)
-    (h : ∀ z i l r, writeNode (digestNode (permute (block z i l r))) = hash z i (writeNode l ++ writeNode r))
+    (h : ∀ z i l r, writeNode (digestNode (permute ((level z).block i l r))) = hash z i (writeNode l ++ writeNode r))
     (height : Nat) (leaves : Array Node) :
-    writeLevels (merkleNodes block height leaves) =
+    writeLevels (merkleNodes level height leaves) =
       Gen.merkle hash height (leaves.toList.map writeNode) := by
   induction height with
   | zero => rfl
@@ -144,8 +162,8 @@ theorem merkleNodes_eq (block : Nat → Nat → Node → Node → Packed)
     simp only [Bind.bind, Pure.pure, writeLevels, List.map_append, List.map_cons, List.map_nil,
       List.map_map]
     congr 2
-    have lowEq : ((merkleNodes block height leaves).map (fun x ↦ x.toList.map writeNode)).getLastD [] =
-        ((merkleNodes block height leaves).getLastD #[]).toList.map writeNode := by
+    have lowEq : ((merkleNodes level height leaves).map (fun x ↦ x.toList.map writeNode)).getLastD [] =
+        ((merkleNodes level height leaves).getLastD #[]).toList.map writeNode := by
       exact List.getLastD_map (a := (#[] : Array Node))
     rw [lowEq, List.length_map, Array.length_toList]
     rw [show ∀ {α β : Type} (xs : List α) (f : α → Id β),
@@ -153,14 +171,14 @@ theorem merkleNodes_eq (block : Nat → Nat → Node → Node → Packed)
     apply List.map_congr_left
     intro i hi
     have hn := List.mem_range.mp hi
-    let low := (merkleNodes block height leaves).getLastD #[]
+    let low := (merkleNodes level height leaves).getLastD #[]
     have h0 : 2 * i < low.size := by
       change i < low.size / 2 at hn
       omega
     have h1 : 2 * i + 1 < low.size := by
       change i < low.size / 2 at hn
       omega
-    change writeNode (digestNode (permute (block (height + 1) i (low.getD (2 * i) ⟨0, 0, 0⟩)
+    change writeNode (digestNode (permute ((level (height + 1)).block i (low.getD (2 * i) ⟨0, 0, 0⟩)
       (low.getD (2 * i + 1) ⟨0, 0, 0⟩)))) = hash (height + 1) i
         ((low.toList.map writeNode).getD (2 * i) [] ++ (low.toList.map writeNode).getD (2 * i + 1) [])
     rw [h, getD_writeNode low _ h0, getD_writeNode low _ h1]
