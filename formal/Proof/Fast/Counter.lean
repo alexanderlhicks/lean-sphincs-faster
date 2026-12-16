@@ -1,7 +1,7 @@
 module
 
 public import Fast.Counter
-public import HashSigTools.Proof.Four
+public import HashSigTools.Proof.Eight
 public import Proof.Fast.Nodes
 import Proof.Spec.BridgeSign
 
@@ -69,12 +69,23 @@ theorem counterDigest_eq (data : Bytes) (c : Nat) :
   · rfl
 
 private theorem byteWeight_eq (b : UInt8) :
-    byteWeight b = b.toNat / 16 + b.toNat % 16 := by
+    byteWeight b = UInt16.ofNat (b.toNat / 16 + b.toNat % 16) := by
   simp [byteWeight, weights]
 
-set_option maxRecDepth 4096 in
+private theorem highDigit_lt (b : UInt8) : b.toNat / 16 < 16 := by
+  have := b.toNat_lt
+  omega
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1000000 in
 theorem digestWeight_eq (d : Keccak.Digest256) : digestWeight d = (digestDigits d).sum := by
-  simp only [digestWeight, wordWeight, byteWeight_eq, Nat.add_assoc]
+  simp only [digestWeight, laneWeight, wordWeight, byteWeight_eq, ← UInt16.ofNat_add,
+    UInt16.toNat_ofNat', Nat.add_assoc]
+  rw [Nat.mod_eq_of_lt (by
+    apply Nat.lt_of_le_of_lt
+    · repeat' first | apply Nat.add_le_add | exact Nat.le_of_lt (highDigit_lt _)
+                    | exact Nat.le_of_lt (Nat.mod_lt _ (by decide))
+    · decide)]
   rfl
 
 attribute [local irreducible] packedDigest permute permute4 digestWeight digestDigits
@@ -106,10 +117,51 @@ theorem counterLoop4_eq (template : Sum Packed Bytes) (n c : Nat) :
       rw [counterLoop4_step]
       simp only [counterDigest4_eq, ih n (by omega), counterLoop, Nat.add_assoc, Nat.reduceAdd]
 
+private theorem counterWeights8_eq (block : Packed) (c : Nat) :
+    counterWeights8 block c =
+      let w := fun i ↦ digestWeight (counterDigest (.inl block) i)
+      ⟨⟨w c, w (c + 1), w (c + 2), w (c + 3)⟩,
+       ⟨w (c + 4), w (c + 5), w (c + 6), w (c + 7)⟩⟩ := by
+  unfold counterWeights8
+  dsimp only
+  rw [Eight.permute8_eq]
+  unfold counterDigest digestWeight packedDigest
+  rfl
+
+private theorem counterLoop8_step (block : Packed) (n c : Nat) :
+    counterLoop8 block (n + 8) c =
+    let ws := counterWeights8 block c
+    if ws.lo.a = T then counterHit block c
+    else if ws.lo.b = T then counterHit block (c + 1)
+    else if ws.lo.c = T then counterHit block (c + 2)
+    else if ws.lo.d = T then counterHit block (c + 3)
+    else if ws.hi.a = T then counterHit block (c + 4)
+    else if ws.hi.b = T then counterHit block (c + 5)
+    else if ws.hi.c = T then counterHit block (c + 6)
+    else if ws.hi.d = T then counterHit block (c + 7)
+    else counterLoop8 block n (c + 8) := rfl
+
+set_option maxRecDepth 8192 in
+attribute [local irreducible] counterDigest counterWeights8 in
+theorem counterLoop8_eq (block : Packed) (n c : Nat) :
+    counterLoop8 block n c = counterLoop (.inl block) n c := by
+  induction n using Nat.strongRecOn generalizing c with
+  | ind n ih =>
+    match n with
+    | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 => exact counterLoop4_eq _ _ _
+    | n + 8 =>
+      rw [counterLoop8_step]
+      dsimp only
+      rw [counterWeights8_eq]
+      simp only [counterHit, ih n (by omega), counterLoop, Nat.add_assoc, Nat.reduceAdd]
+
 theorem wotsCounter_eq (P : Bytes) (layer tree leaf : Nat) (M : Bytes) (attempts counter : Nat) :
     wotsCounter P layer tree leaf M attempts counter = Gen.wotsCounter hashes P layer tree leaf M attempts counter := by
   unfold wotsCounter
-  rw [counterLoop4_eq]
+  have run (t : Sum Packed Bytes) : runCounter t attempts counter = counterLoop t attempts counter := by
+    cases t <;> simp only [runCounter, counterLoop4_eq, counterLoop8_eq, ite_self]
+  rw [run]
+  clear run
   induction attempts generalizing counter with
   | zero => rfl
   | succ attempts ih =>

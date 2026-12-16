@@ -5,6 +5,7 @@ public import HashSigTools.Proof.Chain18
 public import HashSigTools.Proof.ShakeChains
 public import HashSigTools.Proof.Chain8
 public import Fast.Wots
+public import Proof.Fast.SignChains
 public import Proof.Fast.Tree
 public import Proof.Fast.Signature
 public import Proof.Fast.Counter
@@ -141,20 +142,38 @@ theorem wotsPkNode_eq (P S : Bytes) (layer tree leaf : Nat) :
     rintro ⟨v, i⟩ _
     exact chain_eq P v layer tree leaf i 0 (W - 1)
 
+theorem wotsValues_eq (P S : Bytes) (layer tree leaf : Nat) (ds : List Nat) :
+    wotsValues P S layer tree leaf ds =
+      ((Id.run (Gen.wotsSecrets hashes P S layer tree leaf)).zipIdx.map fun (x, i) ↦
+        Id.run (Gen.chain hashes P layer tree leaf i x 0 (ds.getD i 0))).flatten := by
+  unfold wotsValues
+  dsimp only
+  split
+  · rename_i hp
+    simp only [Gen.wotsSecrets, Gen.secrets, Functor.map, Id.run]
+    rw [show V * N = V / 4 * 72 by decide, chunks_starts, List.zipIdx_map,
+      SignChains.run_eq, List.flatMap_def, List.map_map, List.map_map]
+    apply congrArg List.flatten
+    apply List.map_congr_left
+    rintro ⟨x, i⟩ _
+    simp only [Function.comp_def, SignChains.finish, Prod.map, id, writeChainValue_eq,
+      List.getD_eq_getElem?_getD, List.getElem?_toArray]
+    exact chainNodes_eq P layer tree leaf i x 0 (ds.getD i 0) hp
+  · rw [List.flatMap_def]
+    apply congrArg List.flatten
+    apply List.map_congr_left
+    rintro ⟨x, i⟩ _
+    exact chain_eq P x layer tree leaf i 0 (ds.getD i 0)
+
 attribute [local irreducible] Gen.wotsCounter Gen.wotsSecrets in
 theorem wotsSign_eq (P S : Bytes) (layer tree leaf : Nat) (M : Bytes) :
     wotsSign P S layer tree leaf M = Gen.wotsSign hashes P S layer tree leaf M := by
   unfold wotsSign Gen.wotsSign
-  simp only [wotsCounter_eq, Id.run, Bind.bind, Pure.pure]
+  simp only [wotsCounter_eq, Bind.bind, Pure.pure]
   rcases Gen.wotsCounter hashes P layer tree leaf M ATTEMPTS 0 with _ | ⟨counter, digits⟩
   · rfl
-  · simp only [Option.bind]
-    congr 2
-    apply congrArg List.flatten
+  · simp only [Option.bind, wotsValues_eq, Id.run]
     rw [show ∀ {α β : Type} (xs : List α) (f : α → Id β),
       (xs.mapM f : List β) = xs.map f from fun _ _ ↦ List.idRun_mapM]
-    apply List.map_congr_left
-    rintro ⟨x, i⟩ _
-    exact chain_eq P x layer tree leaf i 0 (digits.getD i 0)
 
 end leanSphincs.Fast

@@ -1,7 +1,7 @@
 module
 
 public import Fast.Nodes
-public import HashSigTools.Fast.Four
+public import HashSigTools.Fast.Chain8
 
 @[expose] public section
 
@@ -46,18 +46,21 @@ def counterDigest (template : Sum Packed Bytes) (c : Nat) : Keccak.Digest256 :=
 /-- A failed counter needs only the sum of the 36 nibbles. -/
 def weights : Array Nat := Array.ofFn fun i : Fin 256 ↦ i.val / 16 + i.val % 16
 
-@[inline] def byteWeight (b : UInt8) : Nat :=
-  weights[b.toNat]'(by simpa [weights] using b.toNat_lt)
+@[inline] def byteWeight (b : UInt8) : UInt16 :=
+  UInt16.ofNat <| weights[b.toNat]'(by simpa [weights] using b.toNat_lt)
 
-@[inline] def wordWeight (w : UInt64) : Nat :=
+@[inline] def wordWeight (w : UInt64) : UInt16 :=
   byteWeight w.toUInt8 + byteWeight (w >>> 8).toUInt8 +
   byteWeight (w >>> 16).toUInt8 + byteWeight (w >>> 24).toUInt8 +
   byteWeight (w >>> 32).toUInt8 + byteWeight (w >>> 40).toUInt8 +
   byteWeight (w >>> 48).toUInt8 + byteWeight (w >>> 56).toUInt8
 
+/-- The sum of 36 base-16 digits is at most 540. -/
+def laneWeight (a b c : UInt64) : Nat :=
+  (wordWeight a + wordWeight b + byteWeight c.toUInt8 + byteWeight (c >>> 8).toUInt8).toNat
+
 def digestWeight (d : Keccak.Digest256) : Nat :=
-  wordWeight d[0] + wordWeight d[1] + byteWeight d[2].toUInt8 +
-    byteWeight (d[2] >>> 8).toUInt8
+  laneWeight d[0] d[1] d[2]
 
 def counterLoop (template : Sum Packed Bytes) :
     (attempts counter : Nat) → Option (Nat × List Nat)
@@ -85,8 +88,37 @@ def counterLoop4 (template : Sum Packed Bytes) :
     else counterLoop4 template n (c + 4)
   | n, c => counterLoop template n c
 
+/-- Failed trials only need three digest lanes. Recompute the winning
+digest once instead of allocating eight digest vectors per iteration. -/
+def counterWeights8 (block : Packed) (c : Nat) : Eight Nat :=
+  let cs : Eight Nat := ⟨⟨c, c + 1, c + 2, c + 3⟩, ⟨c + 4, c + 5, c + 6, c + 7⟩⟩
+  (Eight.permute8 (cs.map (setCounter block))).map fun s ↦ laneWeight s.a00 s.a01 s.a02
+
+def counterHit (block : Packed) (c : Nat) : Option (Nat × List Nat) :=
+  some (c, digestDigits (counterDigest (.inl block) c))
+
+def counterLoop8 (block : Packed) : Nat → Nat → Option (Nat × List Nat)
+  | n + 8, c =>
+    let ws := counterWeights8 block c
+    if ws.lo.a = T then counterHit block c
+    else if ws.lo.b = T then counterHit block (c + 1)
+    else if ws.lo.c = T then counterHit block (c + 2)
+    else if ws.lo.d = T then counterHit block (c + 3)
+    else if ws.hi.a = T then counterHit block (c + 4)
+    else if ws.hi.b = T then counterHit block (c + 5)
+    else if ws.hi.c = T then counterHit block (c + 6)
+    else if ws.hi.d = T then counterHit block (c + 7)
+    else counterLoop8 block n (c + 8)
+  | n, c => counterLoop4 (.inl block) n c
+
+def runCounter (t : Sum Packed Bytes) (attempts counter : Nat) : Option (Nat × List Nat) :=
+  match t with
+  | .inl block =>
+    if Chain8.eightChains then counterLoop8 block attempts counter else counterLoop4 t attempts counter
+  | .inr _ => counterLoop4 t attempts counter
+
 def wotsCounter (P : Bytes) (layer tree leaf : Nat) (M : Bytes) (attempts counter : Nat) :
     Option (Nat × List Nat) :=
-  counterLoop4 (counterTemplate (P ++ adrs layer tree ENCODING leaf ++ M)) attempts counter
+  runCounter (counterTemplate (P ++ adrs layer tree ENCODING leaf ++ M)) attempts counter
 
 end leanSphincs.Fast

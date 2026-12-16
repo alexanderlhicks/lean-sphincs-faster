@@ -114,7 +114,9 @@ and an exhausted budget return `null`. The [implementation theorems](Statements/
 cover every start and limit. The [runner fixtures](Tests/SigningSearches.jsonl) cover zero
 attempts, exhaustion and success on the last allowed attempt. Randomizer cases also cover
 each winning position in a batch, a carry out of the low 16 bits, wraparound of the
-144-bit randomizer, a short tail and the general hashing path.
+144-bit randomizer, a short tail and the general hashing path. WOTS cases
+cover all eight winning positions, exhaustion before a match, and counters
+beyond the four bytes encoded in the digest input.
 
 The [worked example](WorkedExample.md) follows one public fixture seed through the native
 reference runner. It gives the public key, the signature fields, and the recovered nodes in
@@ -318,9 +320,23 @@ four. It batches both the leaf hashes and the ten rounds of parent hashes.
 The [proof](Proof/Fast/ViewVerify.lean) relates these paths to independent scalar
 climbs, including the fallback for paths of unequal length.
 
-The [WOTS counter search](Fast/Counter.lean) tests four consecutive candidates
-when the budget permits. It uses the scalar search for the final one to three trials.
-The [proof](Proof/Fast/Counter.lean) preserves the earliest successful counter and its digits.
+The [WOTS counter search](Fast/Counter.lean) tests eight consecutive candidates
+on AVX-512 for the standard 58-byte prefix. It sums the 36 nibbles in a
+16-bit accumulator directly from three digest lanes. The sum is at most 540.
+Only a hit needs a full digest vector, which the eight-way path recomputes
+once. Other builds, unusual prefixes and short tails use groups of four
+and up to three individual trials. The [proof](Proof/Fast/Counter.lean)
+preserves the earliest successful counter and its digits.
+
+The [WOTS signer](Fast/Wots.lean) unpacks 36 secrets directly from SHAKE
+lanes. The [chain loop](Fast/SignChains.lean) sorts the secrets by the number
+of steps each needs, retaining the original index for every hash address.
+Each group runs together for the length of its shortest chain. The longer
+chains finish individually. The signer restores index order before writing
+the signature. The [proof](Proof/Fast/SignChains.lean) covers arbitrary
+lengths, ties, zero steps and incomplete batches. The
+[WOTS proof](Proof/Fast/Wots.lean) connects the result to the byte-level
+reference, including the fallback for unusual public seed lengths.
 
 The [randomizer search](Fast/Search.lean) packs the 132-byte input once
 and updates two bytes of lane 2 for each candidate. It permutes eight
@@ -422,6 +438,38 @@ the starting randomizer calculation.
 | 28 | 4,970 | 175 | 5,420 | 113 |
 | 31 | 4,820 | 183 | 5,067 | 125 |
 
+### WOTS signing benchmark
+
+```sh
+PYTHONPATH=vendor/hashsig-tools/python python3 -m hashsig_tools.native --bench
+taskset -c 25 .lake/build/bin/benchVerify --wots
+taskset -c 25 .lake/build/bin/benchVerify-native --wots
+```
+
+The [benchmark](Runner/Benchmark.lean) uses a standard-profile key from a
+zero seed and signs the integers 1 through 96 encoded as 18 big-endian
+bytes at layer 0, tree 257, leaf 31. These disposable inputs exercise the
+same WOTS key repeatedly for timing only. The counter search takes 166,651
+logical trials in total. The benchmark alternates the scalar and batched
+paths for generating chain values, including SHAKE and serialization, and
+compares all 648 output bytes outside the timers. It also checks zero and
+maximum digits, repeated lengths, short and long digit lists, unusual seed
+lengths and SHAKE inputs of 135, 136 and 137 bytes.
+
+Times below are medians in microseconds on the shared AVX-512 host.
+The counter column times the current search. The values columns use
+the same winning digits for both paths. Load varied between runs,
+especially on CPU 13.
+
+| CPU | Build | Counter | Scalar values | Batched values |
+| --- | --- | ---: | ---: | ---: |
+| 13 | Portable | 1,060 | 451 | 292 |
+| 13 | Native | 469 | 769 | 261 |
+| 16 | Portable | 991 | 395 | 269 |
+| 16 | Native | 224 | 376 | 129 |
+| 25 | Portable | 1,078 | 424 | 294 |
+| 25 | Native | 249 | 402 | 143 |
+
 ### Key generation and signing benchmark
 
 The benchmark prepares a standard-profile key from a zero seed. The first message
@@ -433,28 +481,32 @@ PYTHONPATH=vendor/hashsig-tools/python taskset -c 25 python3 -m hashsig_tools.be
   --runner .lake/build/bin/fast-native --runs 24 --keygens 9 --leanvm .lake/libleanvm.so
 ```
 
-We alternated the previous and current runners on CPUs 19, 28 and 31 of
-a shared AVX-512 host. Both versions already batched WOTS and FORS. The
-previous signer used the scalar randomizer search with fast hashes.
-After a warm-up each runner generated 12 keys and signed 96 messages
-per CPU. All public keys and signatures matched byte for byte. The table
-shows pooled wall-clock medians in milliseconds. The key generation code
-was unchanged and its timings varied with host load.
+We alternated the previous and current runners on CPUs 13, 16 and 25 of
+a shared AVX-512 host. The previous runner used scalar WOTS signing chains
+and a four-way counter search. Both versions already batched the randomizer
+search, FORS and WOTS tree construction. After a warm-up each runner generated
+12 keys and signed 96 messages per CPU. All public keys and signatures
+matched byte for byte. The table shows pooled wall-clock medians in milliseconds.
 
 | Operation | Previous native | Current native | Previous portable | Current portable |
 | --- | ---: | ---: | ---: | ---: |
-| Standard key generation | 118.1 | 120.5 | 410.7 | 394.3 |
-| Signing | 25.79 | 19.17 | 68.64 | 60.89 |
+| Standard key generation | 134.3 | 130.2 | 394.6 | 386.5 |
+| Signing | 26.49 | 22.54 | 62.57 | 61.68 |
+
+For each message on each CPU we also divided the new signing time by the
+previous signing time. The median reduction across these 288 pairs was
+11.3% native and 0.5% portable. The portable difference was small compared
+with run-to-run variation. Key generation code was unchanged.
 
 In separate comparisons with leanVM 0.23.0, the public key and all 24
 signatures matched byte for byte on both CPUs. The table shows medians
 in milliseconds for nine key generations and 24 signatures per CPU.
 Host load varied between runs. Compare implementations within each run.
 
-| Operation | Lean native CPU 22 | leanVM CPU 22 | Lean native CPU 25 | leanVM CPU 25 |
+| Operation | Lean native CPU 27 | leanVM CPU 27 | Lean native CPU 31 | leanVM CPU 31 |
 | --- | ---: | ---: | ---: | ---: |
-| Standard key generation | 118.1 | 74.9 | 76.2 | 70.9 |
-| Signing | 20.3 | 83.2 | 21.6 | 81.8 |
+| Standard key generation | 117.0 | 76.2 | 113.0 | 89.8 |
+| Signing | 18.7 | 91.4 | 19.1 | 96.4 |
 
 Omit `--runner` to measure the portable build.
 Use an available core and the leanVM 0.23.0 library built above. Omit `--leanvm` for Lean
