@@ -38,22 +38,28 @@ def parentHash (header : Packed) (height index : Nat) (left right : Node) : Node
 
 def forsIndex (treeNumber height index : Nat) : Nat := treeNumber * 2 ^ (A - height) + index
 
+/-- Hash adjacent pairs, batching four independent parents at the same height.
+The last two levels of a binary tree use the scalar tail. -/
+def parentLevel (block : Nat → Node → Node → Packed) (low : Array Node) : List Node :=
+  let input := fun i ↦ block i (low.getD (2 * i) ⟨0, 0, 0⟩) (low.getD (2 * i + 1) ⟨0, 0, 0⟩)
+  mapInFours (fun i ↦ digestNode (permute (input i)))
+    (fun is ↦ (permute4 (is.map input)).map digestNode) (List.range (low.size / 2))
+
 /-- The levels from leaves to root. Each level gives constant-time access to its packed nodes. -/
-def merkleNodes (node : Nat → Nat → Node → Node → Node) :
+def merkleNodes (block : Nat → Nat → Node → Node → Packed) :
     Nat → Array Node → List (Array Node)
   | 0, leaves => [leaves]
   | height + 1, leaves =>
-    let levels := merkleNodes node height leaves
-    let low := levels.getLastD #[]
-    let high := (List.range (low.size / 2)).map fun i ↦
-      node (height + 1) i (low.getD (2 * i) ⟨0, 0, 0⟩) (low.getD (2 * i + 1) ⟨0, 0, 0⟩)
+    let levels := merkleNodes block height leaves
+    let high := parentLevel (block (height + 1)) (levels.getLastD #[])
     levels ++ [high.toArray]
 
 def nodeAt (levels : List (Array Node)) (z i : Nat) : Bytes :=
   (((levels.getD z #[])[i]?).map writeNode).getD []
 
-def treeParent (P : Bytes) (layer tree : Nat) : Nat → Nat → Node → Node → Node :=
-  parentHash (singleInit (treePrefix P layer tree TREE 0).toArray)
+def treeParentBlock (P : Bytes) (layer tree : Nat) : Nat → Nat → Node → Node → Packed :=
+  let header := singleInit (treePrefix P layer tree TREE 0).toArray
+  fun z ↦ parentBlock (withHeight header z)
 
 def forsLeafWith (header : Packed) (P : Bytes) (tree keypair c s : Nat) (value : Bytes) : Node :=
   if P.length = N ∧ value.length = N then

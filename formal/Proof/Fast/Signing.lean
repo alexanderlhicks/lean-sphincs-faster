@@ -9,7 +9,7 @@ public import Proof.Fast.Wots
 
 namespace leanSphincs.Fast
 
-open Spec
+open Spec FastKeccak
 
 @[simp] theorem PreparedKey.toSecretKey_ofSecretKey (key : SecretKey) :
     (ofSecretKey key).toSecretKey = key := by
@@ -53,21 +53,53 @@ theorem prepare_eq (seed : Bytes) (height : Nat) :
     simp only [hh, ↓reduceIte, Prod.map, id, PreparedKey.toSecretKey, nodeAt_eq, writeLevels,
       List.map_map, Array.toList_map, Function.comp_def] <;> rfl
 
-private theorem forsLevels_eq (P : Bytes) (tree keypair c : Nat) (secrets : List Bytes)
+private theorem forsSecret_eq (start groups : Nat) (ws : List UInt64) (s : Nat) :
+    forsSecret groups ws s =
+      ((ShakeChains.consume (fun _ ↦ id) start groups ws).map writeNode).getD s [] := by
+  induction start, groups, ws using ShakeChains.consume.induct (fun _ ↦ id) generalizing s with
+  | case1 start n a b c d e f g h i rest ih =>
+    rw [forsSecret.eq_def, ShakeChains.consume]
+    match s with
+    | 0 | 1 | 2 | 3 => rfl
+    | j + 4 => exact ih j
+  | case2 n start ws h =>
+    rw [ShakeChains.consume.eq_2 _ _ _ _ h, forsSecret.eq_6 _ _ _ h]
+    simp
+
+private theorem forsLeaves_eq (header : Packed) (c start groups : Nat) (ws : List UInt64) :
+    ShakeChains.consume (forsLeaves4 header c) start groups ws =
+      ((ShakeChains.consume (fun _ ↦ id) start groups ws).zipIdx start).map fun (v, i) ↦
+        chainStep header v (forsIndex c 0 i) := by
+  induction start, groups, ws using ShakeChains.consume.induct (fun _ ↦ id) with
+  | case1 start n a b c d e f g h i rest ih =>
+    rw [ShakeChains.consume, ShakeChains.consume, ih]
+    simp only [forsLeaves4, permute4_eq, Four.map, chainStep]
+    rfl
+  | case2 n start ws h =>
+    rw [ShakeChains.consume.eq_2 _ _ _ _ h, ShakeChains.consume.eq_2 _ _ _ _ h]
+    rfl
+
+private theorem forsLevels_eq (P : Bytes) (tree keypair c : Nat) (xs : List Node)
     (hP : P.length = N) :
+    let header := singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray
     writeLevels (merkleNodes
-      (fun z i ↦ parentHash (FastKeccak.singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray)
-        z (forsIndex c z i)) A ((secrets.zipIdx.map fun x ↦
-          forsLeafWith (FastKeccak.singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray)
-            P tree keypair c x.2 x.1).toArray)) =
+      (fun z i ↦ parentBlock (withHeight header z) (forsIndex c z i))
+      A ((xs.zipIdx.map fun (v, i) ↦ chainStep (withHeight header 0) v (forsIndex c 0 i)).toArray)) =
       Gen.merkle (Gen.forsNode hashes P tree keypair c) A
-        (secrets.zipIdx.map fun x ↦ Gen.forsNode hashes P tree keypair c 0 x.2 x.1) := by
+        ((xs.map writeNode).zipIdx.map fun x ↦ Gen.forsNode hashes P tree keypair c 0 x.2 x.1) := by
+  dsimp only
   rw [merkleNodes_eq _ _ (fun z i l r ↦ forsParent_eq P tree keypair c z i l r hP)]
-  simp only [List.map_map]
+  simp only [List.zipIdx_map, List.map_map]
   congr 1
   apply List.map_congr_left
-  rintro ⟨secret, j⟩ _
-  exact forsLeaf_eq P tree keypair c j secret
+  rintro ⟨v, j⟩ _
+  have h := leafHash_eq P (writeNode v) 0 tree FORS_TREE keypair 0 (forsIndex c 0 j)
+    hP (writeNode_length v)
+  rw [readNode_writeNode] at h
+  exact h
+
+private def forsMaterial (input : Bytes) : List Bytes :=
+  chunks (hashes.shake256 input (2 ^ A * N)) N
 
 private def referenceForsOpening (P : Bytes) (tree keypair c s : Nat)
     (secrets : List Bytes) : Bytes × Bytes :=
@@ -77,14 +109,16 @@ private def referenceForsOpening (P : Bytes) (tree keypair c s : Nat)
   let path := (List.range A).map fun z ↦ (levels.getD z []).getD ((s / 2 ^ z).xor 1) []
   ((levels.getD A []).getD 0 [], secrets.getD s [] ++ path.flatten)
 
-attribute [local irreducible] hashes Gen.forsNode Gen.merkle merkleNodes forsLeafWith writeNode in
+attribute [local irreducible] hashes Gen.forsNode Gen.merkle merkleNodes writeNode
+  ShakeChains.lanes ShakeChains.consume in
 private theorem forsSigningOpening_eq (P : Bytes) (tree keypair c s : Nat)
-    (secrets : List Bytes) (hP : P.length = N) :
-    forsSigningOpening P tree keypair c s
-      (FastKeccak.singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray) secrets =
-      referenceForsOpening P tree keypair c s secrets := by
-  unfold forsSigningOpening referenceForsOpening
-  simp only [Id.run, nodeAt_eq, forsLevels_eq P tree keypair c secrets hP]
+    (input : Bytes) (hP : P.length = N) :
+    forsSigningOpening c s (singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray) input =
+      referenceForsOpening P tree keypair c s (forsMaterial input) := by
+  unfold forsSigningOpening referenceForsOpening forsMaterial
+  simp only [Id.run, nodeAt_eq]
+  rw [show 2 ^ A * N = 2 ^ A / 4 * 72 by decide, chunks_starts, ShakeChains.starts,
+    forsSecret_eq 0, forsLeaves_eq, forsLevels_eq P tree keypair c _ hP]
 
 private theorem referenceForsOpening_eq (P : Bytes) (tree keypair c s : Nat)
     (secrets : List Bytes) (roots sig : Bytes) :
@@ -100,15 +134,15 @@ private theorem referenceForsOpening_eq (P : Bytes) (tree keypair c s : Nat)
 
 attribute [local irreducible] hashes Gen.forsNode Gen.secrets Gen.merkle forsSigningOpening in
 private theorem forsSigningStep_eq (P : Bytes) (tree keypair : Nat) (hP : P.length = N)
-    (derive : Nat → List Bytes)
+    (input : Nat → Bytes)
     (acc : Bytes × Bytes) (entry : Nat × Nat) :
-    forsSigningStep P tree keypair
-      (FastKeccak.singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray) derive acc entry =
+    forsSigningStep
+      (FastKeccak.singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray) input acc entry =
       (do
         let (roots, sig) := acc
         let (s, c) := entry
         let node := Gen.forsNode hashes P tree keypair c
-        let sk := derive c
+        let sk := forsMaterial (input c)
         let leaves ← sk.zipIdx.mapM fun (x, j) ↦ node 0 j x
         let levels ← Gen.merkle node A leaves
         let path := (List.range A).map fun z ↦ (levels.getD z []).getD ((s / 2 ^ z).xor 1) []
@@ -118,7 +152,7 @@ private theorem forsSigningStep_eq (P : Bytes) (tree keypair : Nat) (hP : P.leng
   unfold forsSigningStep
   dsimp only
   rw [forsSigningOpening_eq _ _ _ _ _ _ hP]
-  exact referenceForsOpening_eq P tree keypair c s (derive c) roots sig
+  exact referenceForsOpening_eq P tree keypair c s (forsMaterial (input c)) roots sig
 
 private def referenceForsSignWith (P : Bytes) (tree keypair : Nat) (indices : List Nat)
     (derive : Nat → Id (List Bytes)) : Bytes × Bytes := Id.run do
@@ -134,8 +168,9 @@ private def referenceForsSignWith (P : Bytes) (tree keypair : Nat) (indices : Li
 
 attribute [local irreducible] hashes Gen.th Gen.merkle forsSigningStep in
 private theorem forsSignWith_eq (P : Bytes) (tree keypair : Nat) (indices : List Nat)
-    (derive : Nat → Id (List Bytes)) (hP : P.length = N) :
-    forsSignWith P tree keypair indices derive = referenceForsSignWith P tree keypair indices derive := by
+    (input : Nat → Bytes) (hP : P.length = N) :
+    forsSignWith P tree keypair indices input =
+      referenceForsSignWith P tree keypair indices (fun c ↦ forsMaterial (input c)) := by
   unfold forsSignWith referenceForsSignWith
   simp only [Id.run, Bind.bind, Pure.pure, hashNode_eq]
   have foldl_id {α β : Type} (xs : List α) (f : β → α → Id β) (init : β) :
@@ -144,9 +179,9 @@ private theorem forsSignWith_eq (P : Bytes) (tree keypair : Nat) (indices : List
   congr 2 <;> congr 1 <;> congr 1
   all_goals
     funext acc entry
-    exact forsSigningStep_eq P tree keypair hP derive acc entry
+    exact forsSigningStep_eq P tree keypair hP input acc entry
 
-attribute [local irreducible] hashes Gen.secrets Gen.merkle referenceForsSignWith forsSignWith in
+attribute [local irreducible] hashes Gen.merkle referenceForsSignWith forsSignWith in
 private theorem forsSign_eq (P S : Bytes) (tree keypair : Nat) (indices : List Nat) :
     forsSign P S tree keypair indices = Gen.forsSign hashes P S tree keypair indices := by
   unfold forsSign

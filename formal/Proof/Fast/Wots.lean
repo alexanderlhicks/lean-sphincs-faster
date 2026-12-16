@@ -103,12 +103,12 @@ theorem recoverNodes_eq (header : Packed) (ds : List Nat) (values : List Node) :
   simp only [Function.comp_def, List.getD_eq_getElem?_getD, List.getElem?_toArray]
   rfl
 
-private theorem chunks_starts (input : Bytes) :
-    chunks (hashes.shake256 input (V * N)) N =
-      (ShakeChains.starts input (V / 4)).map writeNode := by
-  change chunks (shake256 input (V / 4 * 72)).toList N = _
+theorem chunks_starts (input : Bytes) (groups : Nat) :
+    chunks (hashes.shake256 input (groups * 72)) N =
+      (ShakeChains.starts input groups).map writeNode := by
+  change chunks (shake256 input (groups * 72)).toList N = _
   rw [← ShakeChains.starts_eq]
-  generalize ShakeChains.starts input (V / 4) = xs
+  generalize ShakeChains.starts input groups = xs
   induction xs with
   | nil => simp [chunks]
   | cons v vs ih =>
@@ -124,7 +124,8 @@ theorem wotsPkNode_eq (P S : Bytes) (layer tree leaf : Nat) :
     (xs.mapM f : List β) = xs.map f from fun _ _ ↦ List.idRun_mapM]
   split
   · rename_i hp
-    rw [compress_eq, List.flatMap_def, ShakeChains.endpoints_eq, chunks_starts,
+    rw [compress_eq, List.flatMap_def, ShakeChains.endpoints_eq,
+      show V * N = V / 4 * 72 by decide, chunks_starts,
       List.zipIdx_map, List.map_map, List.map_map]
     congr 1
     apply congrArg List.flatten

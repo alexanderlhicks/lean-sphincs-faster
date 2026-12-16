@@ -25,14 +25,14 @@ jobs:
           lake env lean scripts/CheckReferenceImports.lean
           lake env lean scripts/CheckFastImports.lean
           python3 scripts/check_audit_copy.py
-          python3 scripts/check_runners.py --corpus Tests/RunnerCorpus.jsonl --max-rss-mib 128 --max-startup-ms 1000
+          python3 scripts/check_runners.py --corpus Tests/RunnerCorpus.jsonl --standard-signing --max-rss-mib 128 --max-startup-ms 1000
           python3 scripts/check_runners.py --corpus Tests/SigningSearches.jsonl
       - name: Replay the CPU-specific build
         working-directory: formal
         run: |
           PYTHONPATH=vendor/hashsig-tools/python python3 -m hashsig_tools.native
           PYTHONPATH=vendor/hashsig-tools/python python3 -m hashsig_tools.linkcheck ref fast fast-native
-          python3 scripts/check_runners.py --runner fast-native --fast-only --corpus Tests/RunnerCorpus.jsonl
+          python3 scripts/check_runners.py --runner fast-native --fast-only --corpus Tests/RunnerCorpus.jsonl --standard-signing
           python3 scripts/check_runners.py --runner fast-native --fast-only --corpus Tests/SigningSearches.jsonl
       - uses: actions/setup-python@v5
         with:
