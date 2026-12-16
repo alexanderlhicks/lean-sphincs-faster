@@ -54,10 +54,10 @@ private theorem wotsRoot_eq (P : Bytes) (layer tree leaf : Nat) (message : Node)
       Gen.wotsPkFromSig hashes P layer tree leaf (writeNode message) sig.toBytes := by
   unfold wotsRoot Gen.wotsPkFromSig
   rw [Span.take_toBytes, digits_eq]
-  change (if _ then none else some (hashNode _)).map writeNode = (if _ then none else _)
+  change (if _ then none else some (compress _ _ _)).map writeNode = (if _ then none else _)
   split
   · rfl
-  · rw [Option.map_some, hashNode_eq, writeNodes_eq, recoverNodes_eq]
+  · rw [Option.map_some, compress_eq, List.flatMap_def, recoverNodes_eq]
     change some (Gen.th hashes P (adrs layer tree WOTS_PK leaf) _) =
       some (Gen.th hashes P (adrs layer tree WOTS_PK leaf) (List.flatten (List.mapM (m := Id) _ _)))
     rw [mapM_id]
@@ -179,7 +179,7 @@ private theorem forsRoot_eq (P : Bytes) (tree keypair : Nat) (indices : List Nat
     Gen.forsPkFromSig hashes P tree keypair indices sig.toBytes := by
   unfold forsRoot Gen.forsPkFromSig
   dsimp only
-  rw [hashNode_eq, writeNodes_eq, mapInFours_eq _ _ (openingRoots4_eq _)]
+  rw [compress_eq, List.flatMap_def, mapInFours_eq _ _ (openingRoots4_eq _)]
   change Gen.th hashes P (adrs 0 tree FORS_ROOTS keypair) _ =
     Gen.th hashes P (adrs 0 tree FORS_ROOTS keypair) (List.flatten (List.mapM (m := Id) _ _))
   rw [mapM_id]

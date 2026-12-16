@@ -16,8 +16,7 @@ def wotsRoot (P : Bytes) (layer tree leaf : Nat) (message : Node) (sig : Span) :
   if digits.sum ≠ T then none else
     let header := chainHeader P layer tree leaf
     let nodes := ((sig.drop 4).chunks N).map Span.node
-    let ends := writeNodes (recoverNodes header digits nodes)
-    some (hashNode (P ++ adrs layer tree WOTS_PK leaf ++ ends))
+    some (compress P (adrs layer tree WOTS_PK leaf) (recoverNodes header digits nodes))
 
 def climb (header : Packed) (nodeIndex : Nat → Nat → Nat) (leaf : Nat) (node : Node) (path : List Span) : Node :=
   path.zipIdx.foldl (fun node (sibling, z) ↦
@@ -65,7 +64,7 @@ def forsRoot (P : Bytes) (tree keypair : Nat) (indices : List Nat) (sig : Span) 
   let header := singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray
   let openings := (indices.zip (sig.chunks ((A + 1) * N))).zipIdx
   let roots := mapInFours (openingRoot header) (openingRoots4 header) openings
-  hashNode (P ++ adrs 0 tree FORS_ROOTS keypair ++ writeNodes roots)
+  compress P (adrs 0 tree FORS_ROOTS keypair) roots
 
 def layerRoot (P : Bytes) (index layer : Nat) (message : Node) (sig : Span) : Option Node := do
   let (tree, leaf) := position index layer

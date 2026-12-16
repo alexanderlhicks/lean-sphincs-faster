@@ -20,7 +20,7 @@ run_cmd CompiledCalls.check ``probeGenVerify [``FastKeccak.permute] [``Keccak.ro
 run_cmd CompiledCalls.check ``probeKeygen [``Fast.keygen, ``FastKeccak.permute] [``Keccak.round]
 run_cmd CompiledCalls.check ``probeSign [``Fast.sign, ``FastKeccak.permute] [``Keccak.round]
 run_cmd CompiledCalls.check ``probeVerify [``Fast.verify, ``FastKeccak.permute] [``Keccak.round]
-run_cmd CompiledCalls.check ``probeWotsCounter [``Fast.wotsCounter, ``FastKeccak.round4] [``Keccak.round]
+run_cmd CompiledCalls.check ``probeWotsCounter [``Fast.wotsCounter, ``FastKeccak.wideRounds] [``Keccak.round]
 
 -- Compiled in `Scheme.Core.Reference`, before the substitution.
 run_cmd CompiledCalls.check ``concreteHashes [``Keccak.round] [``FastKeccak.permute]

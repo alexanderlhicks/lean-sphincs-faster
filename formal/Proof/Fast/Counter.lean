@@ -32,11 +32,22 @@ private theorem nibbles_eq (d : Bytes) (hd : d.length = 32) (n : Nat) (hn : n �
       List.append_assoc, List.cons_append, List.nil_append, he, ho, ← Nat.div_div_eq_div_mul, ← ht]
     congr 2 <;> first | omega | (congr 1; omega)
 
+private theorem digestDigits_eq (d : Keccak.Digest256) :
+    digestDigits d = ((digestBytes d).take N).flatMap fun b ↦ [b.toNat / 16, b.toNat % 16] := by
+  have hd : #v[d[0], d[1], d[2], d[3]] = d := by
+    apply Vector.ext
+    intro i hi
+    have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
+    rcases this with rfl | rfl | rfl | rfl <;> rfl
+  conv => rhs; rw [← hd]
+  rfl
+
 theorem digits_eq (P : Bytes) (layer tree leaf : Nat) (M counter : Bytes) :
     digits P layer tree leaf M counter = Gen.digits hashes P layer tree leaf M counter := by
   have len (d : Keccak.Digest256) : (digestBytes d).length = 32 := by
     simp [digestBytes, List.length_flatMap, wordBytes]
-  unfold digits digestDigits
+  unfold digits
+  rw [digestDigits_eq]
   exact nibbles_eq _ (len _) N (by decide)
 
 private theorem setCounter_eq (data : Bytes) (h : data.length = 58) (c : Nat) :
@@ -63,12 +74,6 @@ private theorem byteWeight_eq (b : UInt8) :
 
 set_option maxRecDepth 4096 in
 theorem digestWeight_eq (d : Keccak.Digest256) : digestWeight d = (digestDigits d).sum := by
-  have hd : #v[d[0], d[1], d[2], d[3]] = d := by
-    apply Vector.ext
-    intro i hi
-    have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
-    rcases this with rfl | rfl | rfl | rfl <;> rfl
-  conv => rhs; rw [← hd]
   simp only [digestWeight, wordWeight, byteWeight_eq, Nat.add_assoc]
   rfl
 

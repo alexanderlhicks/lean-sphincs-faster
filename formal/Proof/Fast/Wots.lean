@@ -5,6 +5,7 @@ public import Fast.Wots
 public import Proof.Fast.Tree
 public import Proof.Fast.Signature
 public import Proof.Fast.Counter
+public import Proof.Fast.Compression
 
 @[expose] public section
 
@@ -135,40 +136,30 @@ theorem readNodes_eq (n : Nat) (data : Bytes) (h : data.length = n * N) :
       conv => rhs; rw [chunks.eq_def]
       rfl
 
-theorem writeNodes_eq (nodes : List Node) :
-    writeNodes nodes = (nodes.map writeNode).flatten := by
-  induction nodes with
-  | nil => rfl
-  | cons v vs ih => rw [writeNodes, ih]; rfl
-
-theorem endpointBytes_eq (P : Bytes) (layer tree leaf : Nat) (data : Bytes) (ds : List Nat) :
-    endpointBytes P layer tree leaf data ds = ((chunks data N).zipIdx.map fun (v, i) ↦
-      Gen.chain (F := Id) hashes P layer tree leaf i v (ds.getD i 0) (W - 1)).flatten := by
-  unfold endpointBytes
-  dsimp only
+theorem wotsPkNode_eq (P S : Bytes) (layer tree leaf : Nat) :
+    writeNode (wotsPkNode P S layer tree leaf) = Gen.wotsPk hashes P S layer tree leaf := by
+  let material : Bytes := (hashes.shake256 (P ++ adrs layer tree WOTS_PRF leaf ++ S) (V * N))
+  have hm : material.length = V * N := by simp [material, hashes]
+  unfold wotsPkNode Gen.wotsPk
+  simp only [Gen.wotsSecrets, Gen.secrets, Bind.bind, Functor.map, Id.run]
+  rw [show ∀ {α β : Type} (xs : List α) (f : α → Id β),
+    (xs.mapM f : List β) = xs.map f from fun _ _ ↦ List.idRun_mapM]
   split
-  · rename_i h
-    rw [writeNodes_eq, recoverNodes_eq, ← readNodes_eq _ _ h.2, List.zipIdx_map,
-      List.map_map, List.map_map]
+  · rename_i hp
+    rw [compress_eq, List.flatMap_def, recoverNodes_eq, ← readNodes_eq _ _ hm,
+      List.zipIdx_map, List.map_map, List.map_map]
+    congr 1
     apply congrArg List.flatten
     apply List.map_congr_left
     rintro ⟨v, i⟩ _
     dsimp only [Function.comp, Prod.map, id]
-    exact chainNodes_eq P layer tree leaf i v _ _ h.1
-  · apply congrArg List.flatten
+    exact chainNodes_eq P layer tree leaf i v 0 (W - 1) hp
+  · rw [hashNode_eq]
+    congr 1
+    apply congrArg List.flatten
     apply List.map_congr_left
     rintro ⟨v, i⟩ _
-    exact chain_eq P v layer tree leaf i _ _
-
-theorem wotsPkNode_eq (P S : Bytes) (layer tree leaf : Nat) :
-    writeNode (wotsPkNode P S layer tree leaf) = Gen.wotsPk hashes P S layer tree leaf := by
-  unfold wotsPkNode Gen.wotsPk
-  dsimp only
-  rw [endpointBytes_eq, hashNode_eq]
-  simp only [Bind.bind, Id.run]
-  rw [show ∀ {α β : Type} (xs : List α) (f : α → Id β),
-    (xs.mapM f : List β) = xs.map f from fun _ _ ↦ List.idRun_mapM]
-  rfl
+    exact chain_eq P v layer tree leaf i 0 (W - 1)
 
 attribute [local irreducible] Gen.wotsCounter Gen.wotsSecrets in
 theorem wotsSign_eq (P S : Bytes) (layer tree leaf : Nat) (M : Bytes) :
