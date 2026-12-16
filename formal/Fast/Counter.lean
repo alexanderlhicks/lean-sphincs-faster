@@ -9,9 +9,19 @@ namespace leanSphincs.Fast
 
 open Spec FastKeccak
 
+@[inline] def prependNibbles (b : UInt8) (tail : List Nat) : List Nat :=
+  b.toNat / 16 :: b.toNat % 16 :: tail
+
+def wordNibbles (w : UInt64) (tail : List Nat) : List Nat :=
+  prependNibbles w.toUInt8 <| prependNibbles (w >>> 8).toUInt8 <|
+  prependNibbles (w >>> 16).toUInt8 <| prependNibbles (w >>> 24).toUInt8 <|
+  prependNibbles (w >>> 32).toUInt8 <| prependNibbles (w >>> 40).toUInt8 <|
+  prependNibbles (w >>> 48).toUInt8 <| prependNibbles (w >>> 56).toUInt8 tail
+
 /-- The first 18 digest bytes give 36 digits, high nibble first. -/
 def digestDigits (d : Keccak.Digest256) : List Nat :=
-  ((digestBytes d).take N).flatMap fun b ↦ [b.toNat / 16, b.toNat % 16]
+  wordNibbles d[0] <| wordNibbles d[1] <|
+    prependNibbles d[2].toUInt8 (prependNibbles (d[2] >>> 8).toUInt8 [])
 
 def digits (P : Bytes) (layer tree leaf : Nat) (M counter : Bytes) : List Nat :=
   digestDigits (keccak256Short (P ++ adrs layer tree ENCODING leaf ++ M ++ counter))

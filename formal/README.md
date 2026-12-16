@@ -218,8 +218,10 @@ mismatches. It runs a short version on pull requests that change the campaign sc
 
 [WOTS public-key generation](Fast/Wots.lean) processes four full-length chains at
 a time. The [kernel](vendor/hashsig-tools/HashSigTools/Fast/Four.lean) interleaves
-corresponding 64-bit words and applies the same Lean round to each state. The
-[permutation proof](vendor/hashsig-tools/HashSigTools/Proof/Four.lean) and
+corresponding 64-bit words and applies the same Lean round to each state.
+The 24 round constants appear in a fixed schedule. Each call processes two
+pairs of rounds, keeping the inlined body small enough for portable builds.
+The [permutation proof](vendor/hashsig-tools/HashSigTools/Proof/Four.lean) and
 [chain proof](Proof/Fast/Wots.lean) show that the results agree with the scalar
 functions in input order.
 The proof covers the Lean definitions. Lean's compiler and LLVM generate the
@@ -232,8 +234,18 @@ until all four have the same number of steps left. The
 keeps the original address of each chain and restores signature order before
 compression. The [proof](vendor/hashsig-tools/HashSigTools/Proof/Chains.lean)
 covers arbitrary starting positions and incomplete batches. Key generation
-starts all chains at zero and skips grouping. Both paths encode the endpoints
-directly into the byte string for compression.
+starts all chains at zero and skips grouping. The verifier reads the 36 WOTS
+digits directly from the first three digest lanes.
+
+[Packed compression](Fast/Compression.lean) groups four 18-byte nodes into
+nine little-endian lanes. For WOTS the five header lanes and 81 endpoint lanes
+fill five Keccak rate blocks and one lane of a sixth. For the 16 FORS roots the
+header and 36 root lanes fill two blocks and seven lanes of a third. The
+[shared proof](vendor/hashsig-tools/HashSigTools/Proof/Compression.lean) covers
+packing, absorption and padding. The [scheme proof](Proof/Fast/Compression.lean)
+relates the result to the addressed hash. This avoids building the 648-byte
+WOTS endpoint list during verification and key generation, and the 288-byte
+FORS root list during verification.
 
 [The FORS verifier](Fast/ViewVerify.lean) processes the 16 openings in groups of
 four. It batches both the leaf hashes and the ten rounds of parent hashes.
@@ -271,9 +283,14 @@ PYTHONPATH=vendor/hashsig-tools/python taskset -c 15 python3 -m hashsig_tools.be
   --runs 7 --keygens 3 --leanvm .lake/libleanvm.so
 ```
 
-In one comparison on CPU 15, `fast-native` took 275 ms for standard key generation
-and 115 ms for signing. The corresponding leanVM medians were 80.7 ms and
-97.5 ms. The public key and all seven signatures matched byte for byte.
+In one comparison on CPU 15, `fast-native` took 233 ms for standard key generation
+and 103 ms for signing. The corresponding leanVM medians were 82.3 ms and
+95.1 ms. The public key and all seven signatures matched byte for byte.
+
+In a separate comparison on CPU 4, we alternated the previous and current
+host builds for 12 rounds. Median standard key generation fell from 374 to
+290 ms. The first message took 247 and 200 ms respectively to sign. Host
+load varied substantially between these measurements and the leanVM runs.
 
 Pass `--runner .lake/build/bin/fast-native` to measure the CPU-specific build.
 Use an available core and the leanVM 0.23.0 library built above. Omit `--leanvm` for Lean
@@ -294,23 +311,24 @@ times the signature buffer, digest, FORS, WOTS, hypertree climbs, and root compa
 The phase clocks instrument the same recovery functions as the fast runner. The
 single-block column times the reference algorithm with fast hashes.
 
-We rotated the three builds over six runs on a shared machine, three pinned to CPU 11
-and three to CPU 10. Each entry is the median across the six valid fixtures after
-taking the median across runs for each fixture. Times are in microseconds. The
-phase clocks run separately, so their medians need not sum to the total.
+We rotated the four builds over eight rounds on a shared machine, four pinned
+to CPU 24 and four to CPU 10. The previous builds already used four-way chains
+and FORS recovery. Each entry is the median across the six valid fixtures after
+taking the median across rounds for each fixture. Times are in microseconds.
+The phase clocks run separately, so their medians need not sum to the total.
 
 | Verifier | Full verification (µs) | FORS (µs) | WOTS (µs) | Hypertree climbs (µs) |
 | --- | ---: | ---: | ---: | ---: |
-| Previous scalar verifier | 1162.75 | 281 | 700.75 | 47.5 |
-| Four-way, portable | 1110 | 257 | 644.5 | 46.75 |
-| Four-way, host CPU | 852.5 | 180.75 | 492.25 | 49 |
+| Previous portable | 1139.50 | 275.25 | 695.50 | 51.50 |
+| Current portable | 1061.75 | 266.75 | 625.00 | 56.25 |
+| Previous host CPU | 938.50 | 223.25 | 608.25 | 61.25 |
+| Current host CPU | 820.75 | 183.50 | 483.25 | 57.75 |
 
-The host build was 1.36× faster overall than the previous verifier. These timings
-are indicative. The `--check` regression budget remains three times the measured
-cost of 829 scalar permutations. One run of the previous verifier exceeded the
-budget and is included. Both new builds passed every run. Use an idle pinned core
-for this check. Hosted CI runs the proofs, import guards, and corpus replay with
-startup and memory limits, plus the directed WOTS regressions.
+The host build took about 13% less time overall. Load varied and these timings
+are indicative. All runs in this comparison passed the unchanged `--check`
+regression budget of three times the measured cost of 829 scalar permutations.
+Use an idle pinned core for this check. Hosted CI runs the proofs, import guards,
+and corpus replay with startup and memory limits, plus the directed WOTS regressions.
 
 ### Automated key generation
 
