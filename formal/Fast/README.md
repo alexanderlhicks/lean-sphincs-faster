@@ -29,7 +29,7 @@ compiled executable trusts beyond them.
 | hashes | `Fast.hashes` | `Spec.concreteHashes` | `Implementation.runner_hashes_eq` | `keccak256_eq_reviewed`, `shake256_eq_reviewed` |
 | key generation | `Fast.prepare`, which keeps tree levels as arrays | `Gen.keygen concreteHashes` | `Fast.prepare_eq`, after `PreparedKey.toSecretKey` | `prepare_eq_reviewed` |
 | signing | `Fast.signPrepared` | `Gen.sign concreteHashes`, with `key.toSecretKey` | `Fast.signPrepared_eq` | `prepared_sign_eq_reviewed` |
-| verification | `Fast.verify`, over views of the signature buffer | `Gen.verify concreteHashes` | `Fast.verify_with_fast_hashes` | `verify_eq_reviewed` |
+| verification | `Fast.verify`, over views of the signature buffer, with WOTS chains recovered by `FastKeccak.Chain.recover` and FORS openings climbed four at a time | `Gen.verify concreteHashes` | `Fast.verify_with_fast_hashes` | `verify_eq_reviewed` |
 | WOTS counter search | `Fast.wotsCounter`, four candidates per batch | `Gen.wotsCounter concreteHashes` | `Fast.wotsCounter_eq` | `Implementation.wotsCounter_eq` |
 
 Each equality holds for every argument. That includes keys, messages and signatures of the
@@ -93,10 +93,12 @@ trusts the following:
 
 `python3 -m hashsig_tools.native` builds `fast-native`. It recompiles only the C that Lean
 generated for the four-way Keccak kernel, with `-march=native` and LLVM's SLP vectorizer forced
-on. Its Lean code and proofs are those of `fast`, and the vector instructions are LLVM's.
-CI replays both corpora through it. `scripts/fuzz_sign.py --fast-runner fast-native` compares its
-keys and signatures with the reference runner, Python and leanVM. The result holds only for the
-CPU that built it, so rebuild and replay on each machine.
+on. Key generation, the searches and verification all use that kernel. Its Lean code and proofs
+are those of `fast`, and the vector instructions are LLVM's. CI replays both corpora through it.
+`scripts/fuzz_sign.py --fast-runner fast-native` and `scripts/fuzz_verify.py --fast-runner
+fast-native` compare its keys, signatures and verdicts with the reference runner, Python and
+leanVM, and the nightly campaign runs both. The result holds only for the CPU that built it, so
+rebuild and replay on each machine.
 
 ## What is not covered
 
