@@ -6,6 +6,7 @@ public import Proof.Fast.Verify
 public import Proof.Fast.Signing
 public import Proof.Fast.SingleBlock
 public import Proof.Fast.Keccak
+public import HashSigTools.Proof.Shake
 
 @[expose] public section
 
@@ -62,7 +63,7 @@ theorem runner_hashes_eq : leanSphincs.Fast.hashes = referenceHashes := by
   change (fun x => Fast.digestBytes (FastKeccak.keccak256Short x)) =
     (fun x => Keccak.digestBytes (Keccak.keccak256 x)) at hk
   rw [hk]
-  simp only [FastKeccak.keccakF1600_eq, Keccak.shake256]
+  simp only [FastKeccak.shake256_eq, FastKeccak.keccakF1600_eq, Keccak.shake256]
   rfl
 
 theorem verify_eq (pk m sig : Bytes) :

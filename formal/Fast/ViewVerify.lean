@@ -14,9 +14,10 @@ open Spec FastKeccak
 def wotsRoot (P : Bytes) (layer tree leaf : Nat) (message : Node) (sig : Span) : Option Node := do
   let digits := Fast.digits P layer tree leaf (writeNode message) (sig.take 4).toBytes
   if digits.sum ≠ T then none else
+    let header := chainHeader P layer tree leaf
     let ends := ((sig.drop 4).chunks N).zipIdx.map fun (value, i) ↦
       let start := digits.getD i 0
-      writeNode (chainNodes P layer tree leaf i value.node (List.range' start (W - 1 - start)))
+      writeNode (chainNodesWith header i value.node (List.range' start (W - 1 - start)))
     some (hashNode (P ++ adrs layer tree WOTS_PK leaf ++ ends.flatten))
 
 def climb (header : Packed) (nodeIndex : Nat → Nat → Nat) (leaf : Nat) (node : Node) (path : List Span) : Node :=

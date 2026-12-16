@@ -1,10 +1,11 @@
-import Lean.Data.Json.Parser
-import Lean.Data.Json.FromToJson.Basic
+import HashSigTools.Runner.Protocol
 import Scheme.Core.Reference
 
 namespace leanSphincs.Runner
 
-open Lean Spec
+open Lean Spec HashSigTools.Runner.Protocol
+
+export HashSigTools.Runner.Protocol (fromHex toHex)
 
 structure Operations (Key : Type) where
   hashes : Hashes Id
@@ -13,30 +14,6 @@ structure Operations (Key : Type) where
   sign : Key → Bytes → Option Bytes
   wotsCounter : Bytes → Nat → Nat → Nat → Bytes → Nat → Nat → Option (Nat × List Nat)
   verifyTrace : Option (Bytes → Bytes → Bytes → Bool → Json) := none
-
-private def hexDigit (c : Char) : Except String Nat :=
-  if '0' ≤ c && c ≤ '9' then pure (c.toNat - '0'.toNat)
-  else if 'a' ≤ c && c ≤ 'f' then pure (c.toNat - 'a'.toNat + 10)
-  else if 'A' ≤ c && c ≤ 'F' then pure (c.toNat - 'A'.toNat + 10)
-  else throw s!"invalid hexadecimal character {c}"
-
-def fromHex (input : String) : Except String Bytes :=
-  go input.toList []
-where
-  go : List Char → Bytes → Except String Bytes
-  | [], bytes => pure bytes.reverse
-  | high :: low :: rest, bytes => do
-    let high ← hexDigit high
-    let low ← hexDigit low
-    go rest ((16 * high + low).toUInt8 :: bytes)
-  | _, _ => throw "odd hexadecimal string length"
-
-def toHex (bytes : Bytes) : String :=
-  let digit := fun n : Nat ↦ Char.ofNat (if n < 10 then 48 + n else 87 + n)
-  String.ofList (bytes.flatMap fun x ↦ [digit (x.toNat / 16), digit (x.toNat % 16)])
-
-private def bytes (request : Json) (name : String) : Except String Bytes := do
-  fromHex (← request.getObjValAs? String name)
 
 private def profile (request : Json) : Except String Profile := do
   match ← request.getObjValAs? String "profile" with
@@ -104,21 +81,7 @@ private def request {Key : Type} (ops : Operations Key) (keys : Array Key) (line
     pure (toJson ((ops.sign key message).map toHex), keys)
   | _ => throw "unknown operation"
 
-/-- One response per input line. Prepared keys belong to this process. -/
-def run {Key : Type} (ops : Operations Key) : IO Unit := do
-  let input ← IO.getStdin
-  let output ← IO.getStdout
-  let mut keys : Array Key := #[]
-  repeat
-    let line ← input.getLine
-    if line.isEmpty then break
-    let response ←
-      match request ops keys line with
-      | .ok (result, next) =>
-        keys := next
-        pure (Json.mkObj [("ok", result)])
-      | .error msg => pure (Json.mkObj [("error", toJson msg)])
-    output.putStrLn response.compress
-    output.flush
+def run {Key : Type} (ops : Operations Key) : IO Unit :=
+  HashSigTools.Runner.Protocol.run (request ops) #[]
 
 end leanSphincs.Runner

@@ -69,7 +69,7 @@ private theorem wotsRoot_eq (P : Bytes) (layer tree leaf : Nat) (message : Node)
     rintro ⟨part, i⟩ hp
     have hl := Span.chunk_size (sig.drop 4) N V (by decide)
       (by change sig.size - 4 = V * N; omega) part (List.fst_mem_of_mem_zipIdx hp)
-    rw [chainNodes_eq _ _ _ _ _ _ _ _ hP, Span.writeNode_node _ hl]
+    rw [← chainNodes, chainNodes_eq _ _ _ _ _ _ _ _ hP, Span.writeNode_node _ hl]
     rfl
 
 private theorem foldClimb_eq (P : Bytes) (layer tree kind keypair leaf : Nat)

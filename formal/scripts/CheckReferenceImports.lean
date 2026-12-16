@@ -1,4 +1,4 @@
 import Runner.Reference
-import Runner.ImportPolicy
+import HashSigTools.Runner.ImportPolicy
 
-run_cmd leanSphincs.Runner.ImportPolicy.check `Runner.Reference true
+run_cmd HashSigTools.Runner.ImportPolicy.check `Runner.Reference true

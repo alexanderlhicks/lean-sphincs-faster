@@ -81,7 +81,7 @@ and `numpy`; accepts `[ROOT]` and `--jobs N`).
 ## Native runners
 
 ```sh
-lake build ref fast Runner.ImportPolicy
+lake build ref fast HashSigTools.Runner.ImportPolicy
 lake env lean scripts/CheckReferenceImports.lean
 lake env lean scripts/CheckFastImports.lean
 python3 scripts/check_runners.py --corpus Tests/RunnerCorpus.jsonl
@@ -117,14 +117,17 @@ with the runner, and `--trace-output FILE` saves every verification hash input a
 
 The checked-in corpus contains the audit's 95 concrete cases. The fast runner uses packed Keccak,
 short-block absorption, and WOTS chain values stored in two 64-bit lanes and a 16-bit tail. The
-chain's address template is prepared once. Each step fills in the final address word without
+first four address lanes are shared across all chains of a leaf. Each step fills in the final word without
 serializing the preceding step's digest. FORS and hypertree recovery share a packed parent hash
 that inserts both children into the 76-byte input. FORS leaves use the same unary block as WOTS.
 The reference spells out verification in first-order definitions. The fast driver uses one
 signature byte buffer with fixed-offset views and carries packed nodes from FORS through the
-three hypertree layers to the root comparison. WOTS recovery reads only the populated lanes of its
-chain address template, uses shifts for digit extraction, and keeps the Keccak state packed across
-compression blocks. Key generation and signing use the same packed chains and parent hashes.
+three hypertree layers to the root comparison. WOTS recovery reads the first 18 digest bytes as high and
+low nibbles. The [counter search](Fast/Counter.lean) reuses the 58-byte prefix, updates lane 7,
+and tests the sum with a byte lookup table before allocating the 36 digits. The
+[proof](Proof/Fast/Counter.lean) connects this test to the specification's big-endian
+integer and its first successful counter. FORS signing reuses its header across all leaves.
+Key generation and signing use the same packed chains and parent hashes.
 Merkle construction stores packed nodes in arrays, and the prepared key retains byte encodings in
 arrays for direct sibling lookup.
 
@@ -132,6 +135,18 @@ Add `--python-mutations 600 --seed 829` to run a seeded comparison of all verifi
 bit mutations against `evm/sphincs.py` with the hash backends in `evm/gen.py` (requires PyCryptodome).
 Add `--solidity` to compare the same Fast Lean responses through the typed Solidity ABI (requires
 Foundry and solc 0.8.39). This mode includes the cases whose keys and messages fit that ABI.
+
+### Shared tooling
+
+The shared [SHAKE256 implementation](vendor/hashsig-tools/HashSigTools/Fast/Shake.lean) reads
+bytes directly from lanes. Its [proof](vendor/hashsig-tools/HashSigTools/Proof/Shake.lean) covers
+all input and output lengths. The readable and packed Keccak code, refinement proofs, line protocol, import
+policy, and the Python campaign infrastructure live in
+[`lean-hashsig-tools`](https://github.com/alexanderlhicks/lean-hashsig-tools).
+[`UPSTREAM_REVISION`](vendor/hashsig-tools/UPSTREAM_REVISION) records the source commit for
+this checkout's Lake path dependency. Update both consumers from that repository. The
+vendored package lets CI build from its own checkout credentials. The import guard also
+checks the shared modules and keeps the packed modules out of the reference executable.
 
 ### Differential campaign
 
@@ -150,10 +165,10 @@ mutation kind. Generate a Markdown table with `--coverage-table FILE`. The top p
 levels 0 through 9 and levels 10 through 17. A separate surrogate mutation uses only
 standard-profile fixtures, where those upper siblings stand in for pruned subtrees. Top-path
 changes can reach the final root comparison because the verifier reads them after its last WOTS
-counter check. A `counterRegrind` mutation replaces one layer's WOTS counter by another whose
-digits also sum to T, so every per-layer digit check still passes. The changed layer's chains
-start from the wrong positions, and the next layer's digit check, or the root comparison after
-the top layer, must reject.
+counter check. For each valid fixture and layer,
+`counterRegrind0` through `counterRegrind2` find a different valid digit vector at that layer
+and update subsequent counters so every digit check passes. The WOTS values and paths stay
+as signed. The reference must reject each case at the root.
 
 The campaign requires PyCryptodome. The command below builds the leanVM comparator on x86-64 Linux
 from the [leanVM bindings 0.23.0 release](https://github.com/leanEthereum/leanVM/releases/tag/bindings-v0.23.0),
@@ -180,19 +195,32 @@ Each stage appends disagreements to a mismatch file under `.lake`, with the orig
 every answer. Pass `--replay` with that file to rerun those requests. The typed Solidity ABI omits
 requests with keys or messages of the wrong length.
 
-The seed-20261215 signing run generated nine keys and made 57 signing requests. It found no
-disagreements: eight public keys and 51 signatures or refusals each from leanVM and `sphincs.py`,
-one key and one signature from the reference runner, and 54 fresh signatures accepted by all four
-verifiers ([signing table](Tests/SigningCampaign.md)). The seed-829 verification run with 16,384
-mutations and 60 valid controls reached all seven reject classes. It found no disagreements in
-16,444 comparisons per byte-level verifier and 15,019 through the Solidity ABI. The
-[region-by-exit table](Tests/VerificationCoverage.md) records where each mutation stopped. Each
-`counterRegrind` row stopped at the check after the changed layer, except one layer-1 regrind
-whose wrong top-layer digits happened to sum to T and which was rejected at the root.
+RESULTS-PLACEHOLDER
 
 `.github/workflows/formal-campaign.yml` runs both stages every night with the date as the seed, six
 keys and six messages per key, and 8,192 verification mutations, and uploads the reports and any
 mismatches. It runs a short version on pull requests that change the campaign scripts.
+
+### Key generation and signing benchmark
+
+The benchmark prepares a standard-profile key from a zero seed. The first message
+contains the 36 bytes 0 through 35. Each subsequent sample increments the first byte.
+
+```sh
+lake build fast
+PYTHONPATH=vendor/hashsig-tools/python taskset -c 3 python3 -m hashsig_tools.benchmark sphincs \
+  --runs 7 --keygens 3 --leanvm .lake/libleanvm.so
+```
+
+On one pinned CPU the median of three key generations fell from 985 ms to 750 ms,
+compared with 77.8 ms for leanVM. The median of seven signatures fell from 393 ms
+to 166 ms, compared with 90.3 ms for leanVM. The public key and all seven signatures
+matched byte for byte.
+
+Use an available core and the leanVM 0.23.0 library built above. Omit `--leanvm` for Lean
+alone or pass `--runner PATH` to time an earlier binary. The Lean timings include a JSON
+round trip to a warmed process. The script calls leanVM through its C ABI. These small
+samples are indicative. The native verification benchmark below times Lean without JSON.
 
 ### Verification benchmark
 
@@ -206,14 +234,13 @@ times the signature buffer, digest, FORS, WOTS, hypertree climbs, and root compa
 The phase clocks instrument the same recovery functions as the fast runner. The baseline uses
 fast hashes with the reference verification algorithm.
 
-A separate loop measured a shared-template WOTS chain step at 0.90–1.01 µs and a packed
-permutation at 0.84–0.88 µs. At 0.95 µs for each of the 600 chain steps and 0.86 µs for each
-of the remaining 229 permutations, hashing accounts for roughly 0.77 ms. The six verification
-medians were 1.55–1.74 ms on one pinned core against a 0.733 ms permutation floor. The
-remaining 0.8–1.0 ms includes address preparation, digit handling, compression overhead, and
-traversal. The `--check` budget is three times the measured floor to cover the full-path cost and modest
+Across three runs on one pinned CPU, a shared-template WOTS chain step took 0.88–0.90 µs
+and a packed permutation took 0.83–0.87 µs. The six valid fixtures gave medians of
+1.18–1.43 ms against an 829-permutation floor of 0.69–0.72 ms. The additional 0.46–0.71 ms
+includes address preparation, digit handling, compression overhead and traversal.
+The `--check` budget is three times the measured floor to cover the full-path cost and modest
 run-to-run variation. Run it on an idle pinned core. Hosted CI runs the proofs, import guards, and
-corpus replay with startup and memory limits.
+corpus replay with startup and memory limits, plus the directed WOTS regressions.
 
 ### Automated key generation
 

@@ -21,8 +21,17 @@ jobs:
       - name: Check executable imports and replay the runner corpus
         working-directory: formal
         run: |
+          lake build HashSigTools.Runner.ImportPolicy
           lake env lean scripts/CheckReferenceImports.lean
           lake env lean scripts/CheckFastImports.lean
           python3 scripts/check_audit_copy.py
           python3 scripts/check_runners.py --corpus Tests/RunnerCorpus.jsonl --max-rss-mib 128 --max-startup-ms 1000
           python3 scripts/check_runners.py --corpus Tests/SigningSearches.jsonl
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Replay alternate valid WOTS digit vectors
+        working-directory: formal
+        run: |
+          python3 -m pip install pycryptodome
+          python3 scripts/fuzz_verify.py --mutations 0 --workers 2

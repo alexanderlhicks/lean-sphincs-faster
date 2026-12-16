@@ -46,7 +46,7 @@ def prepare (seed : Bytes) (height : Nat) : Bytes × PreparedKey := Id.run do
 
 def forsSigningOpening (P : Bytes) (tree keypair c s : Nat) (header : FastKeccak.Packed)
     (secrets : List Bytes) : Bytes × Bytes :=
-  let leaves := secrets.zipIdx.map fun x ↦ forsLeaf P tree keypair c x.2 x.1
+  let leaves := secrets.zipIdx.map fun x ↦ forsLeafWith header P tree keypair c x.2 x.1
   let levels := merkleNodes (fun z i ↦ parentHash header z (forsIndex c z i)) A leaves.toArray
   let path := (List.range A).map fun z ↦ nodeAt levels z ((s / 2 ^ z).xor 1)
   (nodeAt levels A 0, secrets.getD s [] ++ path.flatten)

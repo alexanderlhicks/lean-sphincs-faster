@@ -1,34 +1,33 @@
 # Verification regions and observed exits
 
-Rows identify the region changed. Columns count the exit reported by the reference runner.
+Rows identify the mutation. Columns count the exit reported by the reference runner.
 The surrogate row uses only standard-profile fixtures. The high top-path row uses any fixture.
-A `counterRegrind` row replaces one layer's WOTS counter by another whose digits also sum to T, so the
-layer's chains run from the wrong positions and a later check must reject.
+Each counter regrind changes the WOTS digits at the named layer and passes all digit checks.
 
 | Region | pkLength | messageLength | signatureLength | digits0 | digits1 | digits2 | root | accept | Total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| chain0 | 0 | 0 | 0 | 0 | 711 | 1 | 0 | 0 | 712 |
-| chain1 | 0 | 0 | 0 | 0 | 0 | 711 | 1 | 0 | 712 |
-| chain2 | 0 | 0 | 0 | 0 | 0 | 0 | 712 | 0 | 712 |
-| counter0 | 0 | 0 | 0 | 710 | 2 | 0 | 0 | 0 | 712 |
-| counter1 | 0 | 0 | 0 | 0 | 713 | 0 | 0 | 0 | 713 |
-| counter2 | 0 | 0 | 0 | 0 | 0 | 711 | 1 | 0 | 712 |
-| counterRegrind0 | 0 | 0 | 0 | 0 | 713 | 0 | 0 | 0 | 713 |
-| counterRegrind1 | 0 | 0 | 0 | 0 | 0 | 712 | 1 | 0 | 713 |
-| counterRegrind2 | 0 | 0 | 0 | 0 | 0 | 0 | 713 | 0 | 713 |
-| forsPath | 0 | 0 | 0 | 710 | 2 | 0 | 0 | 0 | 712 |
-| forsSecret | 0 | 0 | 0 | 711 | 1 | 0 | 0 | 0 | 712 |
-| message | 0 | 0 | 0 | 711 | 1 | 0 | 0 | 0 | 712 |
-| messageLength | 0 | 713 | 0 | 0 | 0 | 0 | 0 | 0 | 713 |
-| path0 | 0 | 0 | 0 | 0 | 712 | 0 | 0 | 0 | 712 |
-| path1 | 0 | 0 | 0 | 0 | 0 | 712 | 0 | 0 | 712 |
-| pkLength | 712 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 712 |
-| pkRoot | 0 | 0 | 0 | 712 | 1 | 0 | 0 | 0 | 713 |
-| pkSeed | 0 | 0 | 0 | 712 | 1 | 0 | 0 | 0 | 713 |
-| randomizer | 0 | 0 | 0 | 711 | 1 | 0 | 0 | 0 | 712 |
-| signatureLength | 0 | 0 | 712 | 0 | 0 | 0 | 0 | 0 | 712 |
-| surrogate | 0 | 0 | 0 | 0 | 0 | 0 | 713 | 0 | 713 |
-| topPathHigh | 0 | 0 | 0 | 0 | 0 | 0 | 712 | 0 | 712 |
-| topPathLow | 0 | 0 | 0 | 0 | 0 | 0 | 712 | 0 | 712 |
-| valid | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 60 | 60 |
-| **Total** | 712 | 713 | 712 | 4977 | 2858 | 2847 | 3565 | 60 | 16444 |
+| chain0 | 0 | 0 | 0 | 0 | 819 | 0 | 0 | 0 | 819 |
+| chain1 | 0 | 0 | 0 | 0 | 0 | 817 | 2 | 0 | 819 |
+| chain2 | 0 | 0 | 0 | 0 | 0 | 0 | 819 | 0 | 819 |
+| counter0 | 0 | 0 | 0 | 820 | 0 | 0 | 0 | 0 | 820 |
+| counter1 | 0 | 0 | 0 | 0 | 819 | 0 | 0 | 0 | 819 |
+| counter2 | 0 | 0 | 0 | 0 | 0 | 818 | 2 | 0 | 820 |
+| counterRegrind0 | 0 | 0 | 0 | 0 | 0 | 0 | 6 | 0 | 6 |
+| counterRegrind1 | 0 | 0 | 0 | 0 | 0 | 0 | 6 | 0 | 6 |
+| counterRegrind2 | 0 | 0 | 0 | 0 | 0 | 0 | 6 | 0 | 6 |
+| forsPath | 0 | 0 | 0 | 819 | 0 | 0 | 0 | 0 | 819 |
+| forsSecret | 0 | 0 | 0 | 818 | 1 | 0 | 0 | 0 | 819 |
+| message | 0 | 0 | 0 | 818 | 2 | 0 | 0 | 0 | 820 |
+| messageLength | 0 | 819 | 0 | 0 | 0 | 0 | 0 | 0 | 819 |
+| path0 | 0 | 0 | 0 | 0 | 819 | 0 | 0 | 0 | 819 |
+| path1 | 0 | 0 | 0 | 0 | 0 | 818 | 1 | 0 | 819 |
+| pkLength | 819 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 819 |
+| pkRoot | 0 | 0 | 0 | 819 | 1 | 0 | 0 | 0 | 820 |
+| pkSeed | 0 | 0 | 0 | 817 | 2 | 0 | 0 | 0 | 819 |
+| randomizer | 0 | 0 | 0 | 819 | 0 | 0 | 0 | 0 | 819 |
+| signatureLength | 0 | 0 | 819 | 0 | 0 | 0 | 0 | 0 | 819 |
+| surrogate | 0 | 0 | 0 | 0 | 0 | 0 | 819 | 0 | 819 |
+| topPathHigh | 0 | 0 | 0 | 0 | 0 | 0 | 819 | 0 | 819 |
+| topPathLow | 0 | 0 | 0 | 0 | 0 | 0 | 819 | 0 | 819 |
+| valid | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 6 | 6 |
+| **Total** | 819 | 819 | 819 | 5730 | 2463 | 2453 | 3299 | 6 | 16408 |

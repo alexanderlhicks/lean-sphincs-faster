@@ -129,6 +129,7 @@ def main (args : List String) : IO Unit := do
     let baseline ← median current (fun pk msg sig ↦ Id.run (Spec.Gen.verify Fast.hashes pk msg sig)) 60
     let fast ← median current Fast.verify 60
     IO.println s!"valid case {i}: single-block {baseline / 1000} μs, fast {fast / 1000} μs"
+    IO.println s!"  above the permutation floor: {(fast.toFloat - floor.toFloat) / 1000000} ms"
     let stages ← phaseMedians current
     IO.println s!"  phase medians (μs): buffer {stages[0]!}, digest {stages[1]!}, FORS {stages[2]!}, WOTS {stages[3]!}, climbs {stages[4]!}, root {stages[5]!}"
     worst := max worst fast
