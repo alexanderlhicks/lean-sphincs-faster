@@ -40,6 +40,8 @@ jobs:
           .lake/build/bin/benchVerify-native --fors
           .lake/build/bin/benchVerify --randomizer
           .lake/build/bin/benchVerify-native --randomizer
+          .lake/build/bin/benchVerify --recovery
+          .lake/build/bin/benchVerify-native --recovery
           .lake/build/bin/benchVerify --wots
           .lake/build/bin/benchVerify-native --wots
           python3 scripts/check_runners.py --runner fast-native --fast-only --corpus Tests/RunnerCorpus.jsonl --standard-signing

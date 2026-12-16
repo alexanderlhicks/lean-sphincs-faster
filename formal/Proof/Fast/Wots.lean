@@ -5,7 +5,7 @@ public import HashSigTools.Proof.Chain18
 public import HashSigTools.Proof.ShakeChains
 public import HashSigTools.Proof.Chain8
 public import Fast.Wots
-public import Proof.Fast.SignChains
+public import Proof.Fast.Recover
 public import Proof.Fast.Tree
 public import Proof.Fast.Signature
 public import Proof.Fast.Counter
@@ -100,10 +100,12 @@ theorem recoverNodes_eq (header : Packed) (ds : List Nat) (values : List Node) :
     recoverNodes header ds values = values.zipIdx.map fun (v, i) ↦
       chainNodesWith header i v (List.range' (ds.getD i 0) (W - 1 - ds.getD i 0)) := by
   unfold recoverNodes
-  dsimp only
-  rw [FastKeccak.Chain.recover_eq _ _ _ Chain18.run_eq, List.map_map]
-  simp only [Function.comp_def, List.getD_eq_getElem?_getD, List.getElem?_toArray]
-  rfl
+  split
+  · simp only [Recover.run_eq, List.getD_eq_getElem?_getD, List.getElem?_toArray]
+    rfl
+  · simp only [recoverFour, FastKeccak.Chain.recover_eq _ _ _ Chain18.run_eq, List.map_map,
+      Function.comp_def, List.getD_eq_getElem?_getD, List.getElem?_toArray]
+    rfl
 
 theorem chunks_starts (input : Bytes) (groups : Nat) :
     chunks (hashes.shake256 input (groups * 72)) N =

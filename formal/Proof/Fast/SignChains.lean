@@ -52,16 +52,16 @@ private theorem batches_eq (xs : List Item) :
 
 /-- Sorting by index inverts any permutation of the addressed results,
 since each index occurs just once in the original enumeration. -/
-private theorem restore (xs : List Node) (ys : List Item)
-    (hp : ys.Perm (xs.zipIdx.map (finish header stop 0))) :
-    ys.mergeSort (fun a b ↦ a.2 ≤ b.2) = xs.zipIdx.map (finish header stop 0) := by
+theorem restore (f : Item → Item) (idx : ∀ x, (f x).2 = x.2)
+    (xs : List Node) (ys : List Item)
+    (hp : ys.Perm (xs.zipIdx.map f)) :
+    ys.mergeSort (fun a b ↦ a.2 ≤ b.2) = xs.zipIdx.map f := by
   have perm := (List.mergeSort_perm ys (fun a b ↦ a.2 ≤ b.2)).trans hp
   apply List.Perm.eq_of_pairwise (le := fun a b ↦ decide (a.2 ≤ b.2) = true) _ _ _ perm
   · intro a b ha hb hab hba
     obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (perm.subset ha)
     obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hb
-    change decide (x.2 ≤ y.2) = true at hab
-    change decide (y.2 ≤ x.2) = true at hba
+    simp only [idx] at hab hba
     have he := Nat.le_antisymm (of_decide_eq_true hab) (of_decide_eq_true hba)
     rw [List.mem_zipIdx_iff_getElem?, he] at hx
     rw [List.mem_zipIdx_iff_getElem?] at hy
@@ -73,14 +73,15 @@ private theorem restore (xs : List Node) (ys : List Item)
     have h : (xs.zipIdx.map Prod.snd).Pairwise (· ≤ ·) := by
       rw [List.zipIdx_map_snd]
       exact List.pairwise_le_range' _
-    exact (List.pairwise_map.mp h).imp (fun hle ↦ decide_eq_true hle)
+    simp only [idx, decide_eq_true_eq]
+    exact List.pairwise_map.mp h
 
 theorem run_eq (xs : List Node) :
     run header stop xs = xs.zipIdx.map fun x ↦ (finish header stop 0 x).1 := by
   unfold run
   dsimp only
   rw [batches_eq, mapInFours_eq _ _ (batch4_eq header stop), ite_self,
-    restore header stop xs _ ((List.mergeSort_perm _ _).map _), List.map_map]
+    restore (finish header stop 0) (fun _ ↦ rfl) xs _ ((List.mergeSort_perm _ _).map _), List.map_map]
   rfl
 
 end leanSphincs.Fast.SignChains
