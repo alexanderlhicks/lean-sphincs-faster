@@ -88,7 +88,7 @@ runs reference code at fast speed, and states what the compiled runners trust be
 lake build ref fast HashSigTools.Runner.ImportPolicy
 lake env lean scripts/CheckReferenceImports.lean
 lake env lean scripts/CheckFastImports.lean
-python3 scripts/check_runners.py --corpus Tests/RunnerCorpus.jsonl
+python3 scripts/check_runners.py --corpus Tests/RunnerCorpus.jsonl --standard-signing
 ```
 
 The binaries are `.lake/build/bin/ref` and `.lake/build/bin/fast`. Each accepts one JSON request per
@@ -119,7 +119,11 @@ reference runner. It gives the public key, the signature fields, and the recover
 verification order. `python3 scripts/worked_example.py --check` compares the checked-in guide
 with the runner, and `--trace-output FILE` saves every verification hash input and output.
 
-The checked-in corpus contains the audit's 95 concrete cases. The fast runner uses packed Keccak,
+The checked-in corpus contains the audit's 95 concrete cases. With `--standard-signing`,
+the fast runner also prepares the standard-profile key from the seed in [Tests/Spec.lean](Tests/Spec.lean)
+and signs the corresponding message. Both outputs must match the verification fixture byte for byte.
+
+The fast runner uses packed Keccak,
 short-block absorption, and WOTS chain values stored in two 64-bit lanes and a 16-bit tail. The
 first four address lanes are shared across all chains of a leaf. Each step fills in the final word without
 serializing the preceding step's digest. FORS and hypertree recovery share a packed parent hash
@@ -264,6 +268,18 @@ relates the result to the addressed hash. This avoids building the 648-byte
 WOTS endpoint list during verification and key generation, and the 288-byte
 FORS root list during verification.
 
+[FORS signing](Fast/Signing.lean) reads each tree's 1,024 secrets from packed
+SHAKE256 lanes. It unpacks four secrets at a time and hashes the four leaves
+together, preserving the global leaf indices. It serializes only the one secret
+per tree that appears in the signature. The [signing proof](Proof/Fast/Signing.lean)
+checks both the leaves and the selection of that secret, including the empty
+result for an out-of-range index.
+
+[Merkle construction](Fast/Tree.lean) batches four parents at each height for
+both FORS and WOTS trees. It hashes the remaining one to three parents individually.
+The [tree proof](Proof/Fast/Tree.lean) shows that every level matches the reference,
+so the authentication paths and roots agree.
+
 [The FORS verifier](Fast/ViewVerify.lean) processes the 16 openings in groups of
 four. It batches both the leaf hashes and the ten rounds of parent hashes.
 The [proof](Proof/Fast/ViewVerify.lean) relates these paths to independent scalar
@@ -279,7 +295,7 @@ vector instructions, run the following from `formal/` with the pinned Lean toolc
 ```sh
 export PYTHONPATH=vendor/hashsig-tools/python
 python3 -m hashsig_tools.native
-python3 scripts/check_runners.py --runner fast-native --fast-only --corpus Tests/RunnerCorpus.jsonl
+python3 scripts/check_runners.py --runner fast-native --fast-only --corpus Tests/RunnerCorpus.jsonl --standard-signing
 python3 scripts/check_runners.py --runner fast-native --fast-only --corpus Tests/SigningSearches.jsonl
 ```
 
@@ -295,23 +311,32 @@ The benchmark prepares a standard-profile key from a zero seed. The first messag
 contains the 36 bytes 0 through 35. Each subsequent sample increments the first byte.
 
 ```sh
-lake build fast
+PYTHONPATH=vendor/hashsig-tools/python python3 -m hashsig_tools.native
 PYTHONPATH=vendor/hashsig-tools/python taskset -c 15 python3 -m hashsig_tools.benchmark sphincs \
-  --runs 7 --keygens 3 --leanvm .lake/libleanvm.so
+  --runner .lake/build/bin/fast-native --runs 24 --keygens 3 --leanvm .lake/libleanvm.so
 ```
 
-In one comparison on CPU 15, median standard key generation took 153 ms with
-`fast-native` and 76.1 ms with leanVM. Signing took 108 ms and 88.7 ms,
-respectively. The public key and all seven signatures matched byte for byte.
+We alternated the previous and current builds on one pinned CPU for 24
+messages after one warm-up per runner. Both builds used the packed SHAKE
+reader for WOTS. The current build adds packed FORS leaf generation and
+four-way Merkle parents. Each pair signed the same message and produced
+identical bytes. The table shows median signing times in milliseconds.
 
-To isolate the packed SHAKE reader, we alternated the previous and current
-builds on CPU 25 for 12 rounds after one warm-up per runner. Median
-standard key generation fell from 192.6 to 140.4 ms for the host build and
-from 520.3 to 472.6 ms for the portable build. In 12 additional rounds with the
-two host builds running concurrently on CPU 14, median process CPU time per
-key fell from 196.6 to 132.8 ms. The machine was shared and load varied.
+| Build | CPU 15 before | CPU 15 after | CPU 25 before | CPU 25 after |
+| --- | ---: | ---: | ---: | ---: |
+| Native | 87.4 | 31.5 | 102.5 | 35.9 |
+| Portable | 99.5 | 58.3 | 109.8 | 63.4 |
 
-Pass `--runner .lake/build/bin/fast-native` to measure the CPU-specific build.
+In separate comparisons with leanVM 0.23.0, the public key and all 24 signatures
+matched byte for byte on both CPUs. The table shows medians in milliseconds
+for three key generations and 24 signatures per CPU. Load varied on the shared host.
+
+| Operation | Lean native CPU 15 | leanVM CPU 15 | Lean native CPU 25 | leanVM CPU 25 |
+| --- | ---: | ---: | ---: | ---: |
+| Standard key generation | 117.0 | 73.2 | 139.3 | 84.0 |
+| Signing | 31.5 | 81.8 | 47.8 | 82.7 |
+
+Omit `--runner` to measure the portable build.
 Use an available core and the leanVM 0.23.0 library built above. Omit `--leanvm` for Lean
 alone or pass `--runner PATH` to time an earlier binary. The Lean timings include a JSON
 round trip to a warmed process. The script calls leanVM through its C ABI. These small
@@ -331,7 +356,7 @@ The phase clocks instrument the same recovery functions as the fast runner. The
 single-block column times the reference algorithm with fast hashes.
 
 The following measurements cover the change to the four-chain loop.
-The later packed SHAKE reader leaves verification unchanged.
+The subsequent signing and key generation changes leave verification unchanged.
 
 We rotated the four builds over eight rounds on a shared machine, four pinned
 to CPU 26 and four to CPU 18. The previous builds already used four-way Keccak

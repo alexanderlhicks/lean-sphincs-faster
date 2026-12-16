@@ -48,6 +48,21 @@ def corpus_cases(cases_path: Path, expected_path: Path):
     return cases
 
 
+def standard_signing_cases(cases):
+    """Regenerate the standard-profile Python vector from Tests/Spec.lean."""
+    seed = bytes(range(0x80, 0xa0)).hex()
+    message = bytes(range(0xa0, 0xc4)).hex()
+    pk = "44912ee3d24337b15f6a4a72f5a7660a52498f47d487be44cb276ae40de787f98b48a2d3"
+    for request, expected in cases:
+        if (expected is True and request["op"] == "verify" and request["pk"] == pk
+                and request["message"] == message):
+            return [
+                ({"op": "prepare", "profile": "standard", "seed": seed}, {"pk": pk, "key": 0}),
+                ({"op": "sign", "key": 0, "message": message}, request["signature"]),
+            ]
+    raise ValueError("the corpus is missing the standard signing vector from Tests/Spec.lean")
+
+
 def python_verification_cases(cases, mutations, seed):
     sys.path.insert(0, str(FORMAL.parent / "evm"))
     import gen
@@ -148,6 +163,8 @@ def main():
     parser.add_argument("--runner", choices=["fast", "fast-native"], default="fast",
                         help="which optimized executable to check")
     parser.add_argument("--fast-only", action="store_true", help="skip the reference runner")
+    parser.add_argument("--standard-signing", action="store_true",
+                        help="also reproduce the standard signing vector in RunnerCorpus.jsonl with the fast runner")
     parser.add_argument("--cases", type=Path)
     parser.add_argument("--expected", type=Path)
     parser.add_argument("--max-rss-mib", type=float)
@@ -173,6 +190,8 @@ def main():
     if not args.fast_only:
         check(BIN / "ref", cases, args.max_rss_mib, args.max_startup_ms)
     fast_cases = check(BIN / args.runner, cases, args.max_rss_mib, args.max_startup_ms)
+    if args.standard_signing:
+        check(BIN / args.runner, standard_signing_cases(cases), args.max_rss_mib, args.max_startup_ms)
     if args.python_mutations:
         differential = python_verification_cases(cases, args.python_mutations, args.seed)
         print(f"sphincs.py differential verification with {args.python_mutations} mutations and seed {args.seed}")

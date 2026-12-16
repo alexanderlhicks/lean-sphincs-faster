@@ -8,7 +8,7 @@ public import Fast.Wots
 
 namespace leanSphincs.Fast
 
-open Spec
+open Spec FastKeccak
 
 /-- The signer keeps each retained tree level in an array for direct sibling lookup. -/
 structure PreparedKey where
@@ -30,7 +30,7 @@ def wotsLevels (P S : Bytes) (layer tree height : Nat) (parallel : Bool) : List 
   let derive := wotsPkNode P S layer tree
   let indices := List.range (2 ^ height)
   let leaves := if parallel then parallelMap derive indices 4096 else indices.map derive
-  merkleNodes (treeParent P layer tree) height leaves.toArray
+  merkleNodes (treeParentBlock P layer tree) height leaves.toArray
 
 def prepare (seed : Bytes) (height : Nat) : Bytes × PreparedKey := Id.run do
   let material ← hashes.shake256 (TAG ++ List.replicate 6 0 ++ be 1 height ++ adrs 0 0 KEYS ++ seed) (N + 32)
@@ -44,30 +44,50 @@ def prepare (seed : Bytes) (height : Nat) : Bytes × PreparedKey := Id.run do
   let kept := (levels.map fun level ↦ level.map writeNode).toArray
   return (P ++ root, ⟨seed, P, prf, root, height, kept, surrogates⟩)
 
-def forsSigningOpening (P : Bytes) (tree keypair c s : Nat) (header : FastKeccak.Packed)
-    (secrets : List Bytes) : Bytes × Bytes :=
-  let leaves := secrets.zipIdx.map fun x ↦ forsLeafWith header P tree keypair c x.2 x.1
-  let levels := merkleNodes (fun z i ↦ parentHash header z (forsIndex c z i)) A leaves.toArray
-  let path := (List.range A).map fun z ↦ nodeAt levels z ((s / 2 ^ z).xor 1)
-  (nodeAt levels A 0, secrets.getD s [] ++ path.flatten)
+/-- The four leaf addresses have consecutive indices within FORS tree c. -/
+def forsLeaves4 (template : Packed) (c start : Nat) (xs : Four Node) : Four Node :=
+  let block := fun i ↦ chainBlock template (forsIndex c 0 i)
+  let inputs : Four Packed := ⟨block start xs.a, block (start + 1) xs.b,
+    block (start + 2) xs.c, block (start + 3) xs.d⟩
+  (permute4 inputs).map digestNode
 
-def forsSigningStep (P : Bytes) (tree keypair : Nat) (header : FastKeccak.Packed)
-    (derive : Nat → List Bytes) (acc : Bytes × Bytes) (entry : Nat × Nat) : Bytes × Bytes :=
+/-- Skip whole groups and serialize only the selected secret. The group count
+excludes spare lanes at the end of the last SHAKE block. -/
+def forsSecret : Nat → List UInt64 → Nat → Bytes
+  | n + 1, a :: b :: c :: d :: e :: f :: g :: h :: i :: rest, s =>
+    match s with
+    | j + 4 => forsSecret n rest j
+    | _ =>
+      let xs := ShakeChains.unpackFour a b c d e f g h i
+      writeNode (match s with | 0 => xs.a | 1 => xs.b | 2 => xs.c | _ => xs.d)
+  | _, _, _ => []
+
+def forsSigningOpening (c s : Nat) (header : Packed) (input : Bytes) : Bytes × Bytes :=
+  let groups := 2 ^ A / 4
+  let ws := ShakeChains.lanes input groups
+  let leaves := ShakeChains.consume (forsLeaves4 (withHeight header 0) c) 0 groups ws
+  let levels := merkleNodes (fun z i ↦ parentBlock (withHeight header z) (forsIndex c z i))
+    A leaves.toArray
+  let path := (List.range A).map fun z ↦ nodeAt levels z ((s / 2 ^ z).xor 1)
+  (nodeAt levels A 0, forsSecret groups ws s ++ path.flatten)
+
+def forsSigningStep (header : Packed) (input : Nat → Bytes) (acc : Bytes × Bytes)
+    (entry : Nat × Nat) : Bytes × Bytes :=
   let (roots, sig) := acc
   let (s, c) := entry
-  let opening := forsSigningOpening P tree keypair c s header (derive c)
+  let opening := forsSigningOpening c s header (input c)
   (roots ++ opening.1, sig ++ opening.2)
 
 def forsSignWith (P : Bytes) (tree keypair : Nat) (indices : List Nat)
-    (derive : Nat → Id (List Bytes)) : Bytes × Bytes :=
-  let header := FastKeccak.singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray
-  let (roots, sig) := indices.zipIdx.foldl (forsSigningStep P tree keypair header derive) ([], [])
+    (input : Nat → Bytes) : Bytes × Bytes :=
+  let header := singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray
+  let (roots, sig) := indices.zipIdx.foldl (forsSigningStep header input) ([], [])
   (writeNode (hashNode (P ++ adrs 0 tree FORS_ROOTS keypair ++ roots)), sig)
 
 def forsSign (P S : Bytes) (tree keypair : Nat) (indices : List Nat) : Bytes × Bytes :=
   if P.length ≠ N then Id.run (Gen.forsSign hashes P S tree keypair indices) else
     forsSignWith P tree keypair indices fun c ↦
-      Gen.secrets hashes P S (2 ^ A) (adrs 0 tree FORS_PRF keypair 0 (c * 2 ^ A))
+      P ++ adrs 0 tree FORS_PRF keypair 0 (c * 2 ^ A) ++ S
 
 def signLower (key : SecretKey) (index layer : Nat) (message : Bytes) : Option (Bytes × Bytes) :=
   if key.P.length ≠ N ∨ 2 ≤ layer then Id.run (Gen.signLayer hashes key index layer message) else do
