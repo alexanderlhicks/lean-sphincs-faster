@@ -27,7 +27,7 @@ compiled executable trusts beyond them.
 | Runner operation | Fast function | Reference | Equality | Against the reviewed spec |
 | --- | --- | --- | --- | --- |
 | hashes | `Fast.hashes` | `Spec.concreteHashes` | `Implementation.runner_hashes_eq` | `keccak256_eq_reviewed`, `shake256_eq_reviewed` |
-| key generation | `Fast.prepare`, which keeps tree levels as arrays, hashes Merkle parents four at a time and feeds SHAKE256 output lanes straight into four-way WOTS chains (`FastKeccak.ShakeChains.endpoints`) | `Gen.keygen concreteHashes` | `Fast.prepare_eq`, after `PreparedKey.toSecretKey` | `prepare_eq_reviewed` |
+| key generation | `Fast.prepare`, which keeps tree levels as arrays, hashes Merkle parents four at a time and feeds SHAKE256 output lanes straight into WOTS chains advanced eight or four at a time (`FastKeccak.Chain8.endpoints`) | `Gen.keygen concreteHashes` | `Fast.prepare_eq`, after `PreparedKey.toSecretKey` | `prepare_eq_reviewed` |
 | signing | `Fast.signPrepared`: FORS leaves hashed four at a time straight from SHAKE256 output lanes, with only the selected secrets serialized, and Merkle parents hashed four at a time | `Gen.sign concreteHashes`, with `key.toSecretKey` | `Fast.signPrepared_eq` | `prepared_sign_eq_reviewed` |
 | verification | `Fast.verify`, over views of the signature buffer, with WOTS chains recovered by `FastKeccak.Chain.recover` and FORS openings climbed four at a time | `Gen.verify concreteHashes` | `Fast.verify_with_fast_hashes` | `verify_eq_reviewed` |
 | WOTS counter search | `Fast.wotsCounter`, four candidates per batch | `Gen.wotsCounter concreteHashes` | `Fast.wotsCounter_eq` | `Implementation.wotsCounter_eq` |
@@ -91,10 +91,15 @@ trusts the following:
 
 ### The CPU-specific build
 
-`python3 -m hashsig_tools.native` builds `fast-native`. It recompiles only the C that Lean
-generated for the four-way Keccak kernel, with `-march=native` and LLVM's SLP vectorizer forced
-on. Key generation, the searches and verification all use that kernel. Its Lean code and proofs
-are those of `fast`, and the vector instructions are LLVM's. CI replays both corpora through it.
+`python3 -m hashsig_tools.native` builds `fast-native`. It recompiles the C that Lean generated
+for the four-way and eight-way Keccak kernels with `-march=native` and LLVM's SLP vectorizer forced
+on. Key generation, signing, the searches and verification use these kernels. On a host with AVX-512 it also re-elaborates `HashSigTools.Fast.Chain8` with
+`hashsig.eightChains=true`, so WOTS chains are advanced eight at a time instead of four. That is the
+one Lean definition in which `fast-native` can differ from `fast`. The proofs are checked with the
+switch `false`. They cover both values because the switch is `opaque` and `Chain8.batch8_eq` is
+proved by cases on it. The script prints which schedule it chose, and the
+[shared README](../vendor/hashsig-tools/HashSigTools/Fast/README.md#the-cpu-specific-build) gives
+the details. The vector instructions are LLVM's. CI replays both corpora through it.
 `scripts/fuzz_sign.py --fast-runner fast-native` and `scripts/fuzz_verify.py --fast-runner
 fast-native` compare its keys, signatures and verdicts with the reference runner, Python and
 leanVM, and the nightly campaign runs both. The result holds only for the CPU that built it, so

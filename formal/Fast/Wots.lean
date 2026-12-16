@@ -1,7 +1,7 @@
 module
 
 public import HashSigTools.Fast.Chains
-public import HashSigTools.Fast.ShakeChains
+public import HashSigTools.Fast.Chain8
 public import Fast.Tree
 public import Fast.Counter
 public import Fast.Compression
@@ -64,7 +64,7 @@ def wotsPkNode (P S : Bytes) (layer tree leaf : Nat) : Node :=
   let header := chainHeader P layer tree leaf
   let addr := adrs layer tree WOTS_PK leaf
   if P.length = N then
-    let ends := ShakeChains.endpoints (withHeight header) (W - 1) (V / 4) input
+    let ends := Chain8.endpoints (withHeight header) (W - 1) (V / 4) input
     compress P addr ends
   else
     let material := Id.run (hashes.shake256 input (V * N))

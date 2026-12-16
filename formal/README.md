@@ -218,16 +218,22 @@ Every `counterRegrind` case passed all digit checks and was rejected at the root
 keys and six messages per key, and 8,192 verification mutations, and uploads the reports and any
 mismatches. It runs a short version on pull requests that change the campaign scripts.
 
-### Four-way Keccak
+### Four-way and eight-way Keccak
 
-[WOTS public-key generation](Fast/Wots.lean) processes four full-length chains at
-a time. The [kernel](vendor/hashsig-tools/HashSigTools/Fast/Four.lean) interleaves
-corresponding 64-bit words and applies the same Lean round to each state.
-The 24 round constants appear in a fixed schedule. Each call processes two
-pairs of rounds, keeping the inlined body small enough for portable builds.
-The [permutation proof](vendor/hashsig-tools/HashSigTools/Proof/Four.lean) and
-[chain proof](Proof/Fast/Wots.lean) show that the results agree with the scalar
-functions in input order.
+The [four-way](vendor/hashsig-tools/HashSigTools/Fast/Four.lean) and
+[eight-way](vendor/hashsig-tools/HashSigTools/Fast/Eight.lean) kernels
+interleave corresponding 64-bit words and apply the same Lean round to
+each state. The [four-way proof](vendor/hashsig-tools/HashSigTools/Proof/Four.lean)
+and [eight-way proof](vendor/hashsig-tools/HashSigTools/Proof/Eight.lean)
+equate each permutation to independent scalar calls in input order.
+
+The [eight-chain loop](vendor/hashsig-tools/HashSigTools/Fast/Chain8.lean)
+interleaves the templates once and feeds each digest into the next step.
+It takes two groups of nine SHAKE lanes at a time and uses the four-chain
+loop for a final unpaired group. The [chain proof](vendor/hashsig-tools/HashSigTools/Proof/Chain8.lean)
+shows that one batch of eight gives the same results as two batches of four
+for every step count. It covers both settings of the build option, preserves
+input order and handles incomplete groups.
 
 The [four-chain loop](vendor/hashsig-tools/HashSigTools/Fast/Chain18.lean) takes
 a starting step and a count. It keeps the Keccak states interleaved between
@@ -252,9 +258,10 @@ digits directly from the first three digest lanes.
 During key generation and tree construction for signing, `wotsPkNode` uses a
 [packed SHAKE256 reader](vendor/hashsig-tools/HashSigTools/Fast/ShakeChains.lean).
 It collects the 17 output lanes of each block and unpacks nine lanes at a time
-into four 18-byte starting values. Each group goes straight into the chain loop.
-This produces 36 starts from five blocks without building a 648-byte list or
-a list of starting nodes. The [proof](vendor/hashsig-tools/HashSigTools/Proof/ShakeChains.lean)
+into four 18-byte starting values. The AVX-512 build runs four batches of eight
+and one batch of four. Other builds run nine batches of four. Five SHAKE
+blocks supply all 36 starts without building a 648-byte list or a list of
+starting nodes. The [proof](vendor/hashsig-tools/HashSigTools/Proof/ShakeChains.lean)
 covers groups spanning blocks and preserves the byte order and chain indices.
 Public seeds of lengths other than 18 bytes use the general byte path.
 
@@ -299,11 +306,14 @@ python3 scripts/check_runners.py --runner fast-native --fast-only --corpus Tests
 python3 scripts/check_runners.py --runner fast-native --fast-only --corpus Tests/SigningSearches.jsonl
 ```
 
-The helper builds `fast`, recompiles only Lean's generated four-way module for the
-host CPU, and links `.lake/build/bin/fast-native` separately. Rebuild it after source
-changes and on each target machine. There is no runtime CPU dispatch. On the tested
-x86-64 host with AVX-512, the kernel used four-wide 256-bit vector rotates and
-ternary logic. The compiler chooses the instruction sequence for each target.
+The helper builds `fast`, targets the two Keccak kernels to the host CPU and
+links `.lake/build/bin/fast-native` separately. On x86-64 with AVX-512F it
+enables `hashsig.eightChains` and raises the inlining threshold for the
+eight-way permutation so eight rounds can share one function body. Other
+native targets and the portable build use four-chain batches and keep
+pairs of rounds separate. The choice is fixed at build time. The native
+binaries on the test host used 256-bit and 512-bit vector rotates and
+ternary logic. Rebuild on each target machine and after source changes.
 
 ### Key generation and signing benchmark
 
@@ -312,29 +322,32 @@ contains the 36 bytes 0 through 35. Each subsequent sample increments the first 
 
 ```sh
 PYTHONPATH=vendor/hashsig-tools/python python3 -m hashsig_tools.native
-PYTHONPATH=vendor/hashsig-tools/python taskset -c 15 python3 -m hashsig_tools.benchmark sphincs \
-  --runner .lake/build/bin/fast-native --runs 24 --keygens 3 --leanvm .lake/libleanvm.so
+PYTHONPATH=vendor/hashsig-tools/python taskset -c 25 python3 -m hashsig_tools.benchmark sphincs \
+  --runner .lake/build/bin/fast-native --runs 24 --keygens 9 --leanvm .lake/libleanvm.so
 ```
 
-We alternated the previous and current builds on one pinned CPU for 24
-messages after one warm-up per runner. Both builds used the packed SHAKE
-reader for WOTS. The current build adds packed FORS leaf generation and
-four-way Merkle parents. Each pair signed the same message and produced
-identical bytes. The table shows median signing times in milliseconds.
+We alternated the previous four-chain runner and the current runner on
+CPUs 18, 23 and 25 of a shared AVX-512 host. Both versions already used
+packed SHAKE, packed FORS leaves and four-way Merkle parents. Only the
+current native build uses eight WOTS chains per full batch. After a warm-up,
+each runner generated 12 keys and signed 24 messages per CPU. The keys
+and signatures matched byte for byte. Times are pooled wall-clock medians
+in milliseconds. The small differences in signing time varied with load.
 
-| Build | CPU 15 before | CPU 15 after | CPU 25 before | CPU 25 after |
+| Operation | Previous native | Current native | Previous portable | Current portable |
 | --- | ---: | ---: | ---: | ---: |
-| Native | 87.4 | 31.5 | 102.5 | 35.9 |
-| Portable | 99.5 | 58.3 | 109.8 | 63.4 |
+| Standard key generation | 119.5 | 100.6 | 338.3 | 345.9 |
+| Signing | 32.4 | 31.7 | 63.4 | 65.9 |
 
-In separate comparisons with leanVM 0.23.0, the public key and all 24 signatures
-matched byte for byte on both CPUs. The table shows medians in milliseconds
-for three key generations and 24 signatures per CPU. Load varied on the shared host.
+In separate comparisons with leanVM 0.23.0, the public key and all 24
+signatures matched byte for byte on both CPUs. The table shows medians
+in milliseconds for three key generations on CPU 14, nine on CPU 25 and
+24 signatures per CPU. These runs took place under different host loads.
 
-| Operation | Lean native CPU 15 | leanVM CPU 15 | Lean native CPU 25 | leanVM CPU 25 |
+| Operation | Lean native CPU 14 | leanVM CPU 14 | Lean native CPU 25 | leanVM CPU 25 |
 | --- | ---: | ---: | ---: | ---: |
-| Standard key generation | 117.0 | 73.2 | 139.3 | 84.0 |
-| Signing | 31.5 | 81.8 | 47.8 | 82.7 |
+| Standard key generation | 136.2 | 79.3 | 125.5 | 74.9 |
+| Signing | 30.9 | 102.7 | 31.3 | 84.0 |
 
 Omit `--runner` to measure the portable build.
 Use an available core and the leanVM 0.23.0 library built above. Omit `--leanvm` for Lean
