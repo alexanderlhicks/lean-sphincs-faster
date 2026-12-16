@@ -80,6 +80,10 @@ and `numpy`; accepts `[ROOT]` and `--jobs N`).
 
 ## Native runners
 
+[Fast/README.md](Fast/README.md) lists each function the fast runner calls with its equality to
+the reference and to the reviewed specification. It explains the opt-in `@[csimp]` module that
+runs reference code at fast speed, and states what the compiled runners trust beyond the proofs.
+
 ```sh
 lake build ref fast HashSigTools.Runner.ImportPolicy
 lake env lean scripts/CheckReferenceImports.lean

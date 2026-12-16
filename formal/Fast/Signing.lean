@@ -102,4 +102,12 @@ def signPrepared (key : PreparedKey) (m : Bytes) : Option Bytes := Id.run do
   let some sig2 := signTop key index M | return none
   return some (R ++ fors ++ sig0 ++ sig1 ++ sig2)
 
+/-- Key generation and signing with the reference's key type. The runner keeps the prepared key
+between requests instead. -/
+def keygen (seed : Bytes) (height : Nat) : Bytes × SecretKey :=
+  (prepare seed height).map id PreparedKey.toSecretKey
+
+def sign (key : SecretKey) (m : Bytes) : Option Bytes :=
+  signPrepared (PreparedKey.ofSecretKey key) m
+
 end leanSphincs.Fast
