@@ -117,6 +117,12 @@ theorem randomizer_eq (key : SecretKey) (message : Bytes) (limit start : Nat) :
       Id.run (Gen.randomizer referenceHashes key message limit start) := by
   rw [runner_hashes_eq]
 
+theorem fast_randomizer_eq (key : SecretKey) (message : Bytes) (limit start : Nat) :
+    Fast.randomizer key message limit start =
+      Id.run (Gen.randomizer referenceHashes key message limit start) := by
+  rw [Fast.randomizer_eq]
+  exact randomizer_eq key message limit start
+
 theorem wotsCounter_eq (P : Bytes) (layer tree leaf : Nat) (message : Bytes) (limit start : Nat) :
     Fast.wotsCounter P layer tree leaf message limit start =
       Id.run (Gen.wotsCounter referenceHashes P layer tree leaf message limit start) := by

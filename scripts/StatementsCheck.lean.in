@@ -120,6 +120,11 @@ example (key : Spec.SecretKey) (message : List UInt8) (limit start : Nat) :
       Id.run (Spec.Gen.randomizer Implementation.referenceHashes key message limit start) :=
   Implementation.randomizer_eq key message limit start
 
+example (key : Spec.SecretKey) (message : List UInt8) (limit start : Nat) :
+    Fast.randomizer key message limit start =
+      Id.run (Spec.Gen.randomizer Implementation.referenceHashes key message limit start) :=
+  Implementation.fast_randomizer_eq key message limit start
+
 example (P : List UInt8) (layer tree leaf : Nat) (message : List UInt8) (limit start : Nat) :
     Fast.wotsCounter P layer tree leaf message limit start =
       Id.run (Spec.Gen.wotsCounter Implementation.referenceHashes P layer tree leaf message limit start) :=

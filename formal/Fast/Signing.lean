@@ -2,6 +2,7 @@ module
 
 public import Fast.Parallel
 public import Fast.Fors
+public import Fast.Search
 public import Fast.LeafBatch
 
 @[expose] public section
@@ -96,7 +97,7 @@ def signPrepared (key : PreparedKey) (m : Bytes) : Option Bytes := Id.run do
   if m.length ≠ MSG_LEN then return none
   let seed := key.seedKey
   let o ← hashes.keccak256 (key.prf ++ key.P ++ FRAME ++ m)
-  let some (R, index, indices) ← Gen.randomizer hashes seed m ATTEMPTS (toNat (o.take N)) | return none
+  let some (R, index, indices) ← randomizer seed m ATTEMPTS (toNat (o.take N)) | return none
   let (tree, leaf) := position index 0
   let (M, fors) := forsSign key.P key.S tree leaf indices
   let some (sig0, M) := signLower seed index 0 M | return none

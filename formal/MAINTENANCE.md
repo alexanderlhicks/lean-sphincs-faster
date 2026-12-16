@@ -15,6 +15,7 @@
 | `scripts/worked_example.py --check` | `Formal automated keygen` | `WorkedExample.md` no longer matches the reference runner |
 | `benchVerify --leaves` and `benchVerify-native --leaves` | `Formal` | eight-leaf WOTS generation differs from leaf-by-leaf generation |
 | `benchVerify --fors` and `benchVerify-native --fors` | `Formal` | `Fast.forsSign` differs from the reference `Gen.forsSign` on 16 selected indices or on an out-of-range index, or its SHAKE secret streams differ |
+| `benchVerify --randomizer` and `benchVerify-native --randomizer` | `Formal` | `Fast.randomizer` differs from `Gen.randomizer` on 97 standard-key messages |
 | `benchVerify --check` | by hand, on an idle core pinned with `taskset` | full verification exceeds three times the packed-permutation floor. Hosted runners are too noisy for it |
 | Solidity comparison (`fuzz_verify.py --solidity`, `check_runners.py --solidity`) | by hand: needs Foundry and solc 0.8.39 | the EVM verifier disagrees on a typed-ABI case |
 

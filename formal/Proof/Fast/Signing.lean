@@ -3,6 +3,7 @@ module
 public import Fast.Signing
 public import Proof.Fast.Parallel
 public import Proof.Fast.Fors
+public import Proof.Fast.Search
 public import Proof.Fast.LeafBatch
 
 @[expose] public section
@@ -242,7 +243,7 @@ theorem signPrepared_eq (key : PreparedKey) (m : Bytes) :
   have hp : key.toSecretKey.P = key.P := rfl
   have hs : key.toSecretKey.S = key.S := rfl
   have hprf : key.toSecretKey.prf = key.prf := rfl
-  simp only [hp, hs, hprf, randomizer_seedKey, forsSign_eq, signLower_eq, lower_signLayer _ _ 0 _ (by decide),
+  simp only [hp, hs, hprf, randomizer_eq, randomizer_seedKey, forsSign_eq, signLower_eq, lower_signLayer _ _ 0 _ (by decide),
     lower_signLayer _ _ 1 _ (by decide), Bind.bind, Pure.pure, Id.run]
   by_cases hm : m.length ≠ MSG_LEN
   · simp [hm]

@@ -13,7 +13,7 @@ for every input, so results are unchanged. See [README.md](README.md).
 - `Spec.concreteHashes`, the reference's Keccak-256 and SHAKE256, becomes `Fast.hashes`. Code
   that passes `Spec.concreteHashes` to the readable `Spec.Gen` functions keeps their structure
   and runs the fast hashes.
-- `Spec.F1600.keygen`, `sign`, `verify` and `wotsCounter` are the reference functions at
+- `Spec.F1600.keygen`, `sign`, `verify`, `randomizer` and `wotsCounter` are the reference functions at
   Keccak-f[1600], as the reference runner computes them. Each becomes the corresponding fast
   function.
 - `HashSigTools.Fast.Csimp` substitutes the shared readable Keccak functions.
@@ -42,6 +42,10 @@ def sign (key : SecretKey) (message : Bytes) : Option Bytes :=
 def verify (pk message signature : Bytes) : Bool :=
   Id.run (Gen.verify concreteHashes pk message signature)
 
+def randomizer (key : SecretKey) (message : Bytes) (limit start : Nat) :
+    Option (Bytes × Nat × List Nat) :=
+  Id.run (Gen.randomizer concreteHashes key message limit start)
+
 def wotsCounter (P : Bytes) (layer tree leaf : Nat) (message : Bytes) (limit start : Nat) :
     Option (Nat × List Nat) :=
   Id.run (Gen.wotsCounter concreteHashes P layer tree leaf message limit start)
@@ -58,6 +62,10 @@ def wotsCounter (P : Bytes) (layer tree leaf : Nat) (message : Bytes) (limit sta
 @[csimp] theorem verify_csimp : @verify = @Fast.verify := by
   funext pk message signature
   exact (Implementation.verify_eq pk message signature).symm
+
+@[csimp] theorem randomizer_csimp : @randomizer = @Fast.randomizer := by
+  funext key message limit start
+  exact (Implementation.fast_randomizer_eq key message limit start).symm
 
 @[csimp] theorem wotsCounter_csimp : @wotsCounter = @Fast.wotsCounter := by
   funext P layer tree leaf message limit start
