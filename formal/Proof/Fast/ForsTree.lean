@@ -93,7 +93,7 @@ private theorem merkle_cons (level : Nat → ParentLevel) (h : Nat) (low : Array
     rw [last]
     rfl
 
-private theorem opening_succ (level : Nat → ParentLevel) (pick : Nat → Nat)
+theorem opening_succ (level : Nat → ParentLevel) (pick : Nat → Nat)
     (h : Nat) (xs : List Node) :
     opening level pick (h + 1) xs.toArray =
       let tail := opening (fun k ↦ level (k + 1)) (fun k ↦ pick (k + 1)) h

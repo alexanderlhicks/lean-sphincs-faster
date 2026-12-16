@@ -3,7 +3,7 @@ module
 public import Fast.Parallel
 public import Fast.ForsTree
 public import Fast.Search
-public import Fast.LeafBatch
+public import Fast.LeafSource
 
 @[expose] public section
 
@@ -81,14 +81,24 @@ def forsSign (P S : Bytes) (tree keypair : Nat) (indices : List Nat) : Bytes × 
     forsSignWith P tree keypair indices fun c ↦
       P ++ adrs 0 tree FORS_PRF keypair 0 (c * 2 ^ A) ++ S
 
+def saveSibling (_ : List Node) (sibling : Option Node) (tail : Bytes × Bytes) : Bytes × Bytes :=
+  (tail.1, (sibling.map writeNode).getD [] ++ tail.2)
+
+/-- Both lower WOTS trees have height five. Hash 16 children per batch
+until just eight nodes remain, keeping one sibling per level. -/
+def wotsOpening (P S : Bytes) (layer tree leaf : Nat) : Bytes × Bytes :=
+  let level := treeParentLevel P layer tree
+  let pick := fun z ↦ (leaf / 2 ^ z).xor 1
+  Tree8.build false (fun z ↦ (level z).block) pick saveSibling
+    (Fors.opening (fun k ↦ level (k + 2)) (fun k ↦ pick (k + 2)) 3)
+    2 0 (LeafBatch.treeSource P S layer tree 0)
+
 def signLower (key : SecretKey) (index layer : Nat) (message : Bytes) : Option (Bytes × Bytes) :=
   if key.P.length ≠ N ∨ 2 ≤ layer then Id.run (Gen.signLayer hashes key index layer message) else do
     let (tree, leaf) := position index layer
     let wots ← wotsSign key.P key.S layer tree leaf message
-    let height := LAYERS.getD layer 0
-    let levels := wotsLevels key.P key.S layer tree height false
-    let path := (List.range height).map fun z ↦ nodeAt levels z ((leaf / 2 ^ z).xor 1)
-    some (wots ++ path.flatten, nodeAt levels height 0)
+    let opening := wotsOpening key.P key.S layer tree leaf
+    some (wots ++ opening.2, opening.1)
 
 def PreparedKey.topPath (key : PreparedKey) (leaf : Nat) : Bytes :=
   ((List.range key.b).map fun z ↦ (key.kept.getD z #[]).getD ((leaf / 2 ^ z).xor 1) []).flatten
