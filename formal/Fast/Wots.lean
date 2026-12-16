@@ -2,7 +2,7 @@ module
 
 public import HashSigTools.Fast.Chains
 public import HashSigTools.Fast.Chain8
-public import Fast.Tree
+public import Fast.SignChains
 public import Fast.Counter
 public import Fast.Compression
 
@@ -72,11 +72,22 @@ def wotsPkNode (P S : Bytes) (layer tree leaf : Nat) : Node :=
       chainWith header P layer tree leaf i v 0 (W - 1)
     hashNode (P ++ addr ++ ends.flatten)
 
+/-- Unpack four secret nodes from each nine SHAKE lanes. Only the
+endpoints are serialized. Keep the general path for unusual public seeds. -/
+def wotsValues (P S : Bytes) (layer tree leaf : Nat) (digits : List Nat) : Bytes :=
+  let header := chainHeader P layer tree leaf
+  if P.length = N then
+    let ws := ShakeChains.lanes (P ++ adrs layer tree WOTS_PRF leaf ++ S) (V / 4)
+    let starts := ShakeChains.consume (fun _ ↦ id) 0 (V / 4) ws
+    let ds := digits.toArray
+    let values := SignChains.run header (fun i ↦ ds[i]?.getD 0) starts
+    values.flatMap writeChainValue
+  else
+    let starts := Id.run (Gen.wotsSecrets hashes P S layer tree leaf)
+    starts.zipIdx.flatMap fun (x, i) ↦ chainWith header P layer tree leaf i x 0 (digits.getD i 0)
+
 def wotsSign (P S : Bytes) (layer tree leaf : Nat) (M : Bytes) : Option Bytes := do
   let (counter, digits) ← wotsCounter P layer tree leaf M ATTEMPTS 0
-  let starts := Id.run (Gen.wotsSecrets hashes P S layer tree leaf)
-  let header := chainHeader P layer tree leaf
-  let values := starts.zipIdx.map fun (x, i) ↦ chainWith header P layer tree leaf i x 0 (digits.getD i 0)
-  some (be 4 counter ++ values.flatten)
+  some (be 4 counter ++ wotsValues P S layer tree leaf digits)
 
 end leanSphincs.Fast

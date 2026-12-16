@@ -28,10 +28,10 @@ compiled executable trusts beyond them.
 | --- | --- | --- | --- | --- |
 | hashes | `Fast.hashes` | `Spec.concreteHashes` | `Implementation.runner_hashes_eq` | `keccak256_eq_reviewed`, `shake256_eq_reviewed` |
 | key generation | `Fast.prepare`, which keeps tree levels as arrays, hashes Merkle parents four at a time and generates WOTS leaves eight at a time (`Fast.LeafBatch.generate`, with four-way and single-leaf tails): eight-way SHAKE256 and compression across leaves through `FastKeccak.Leaf8`, the first 32 chains of each leaf eight at a time, and the last four chains of two leaves paired into one eight-way batch (`LeafBatch.lastChains`) | `Gen.keygen concreteHashes` | `Fast.prepare_eq`, after `PreparedKey.toSecretKey` | `prepare_eq_reviewed` |
-| signing | `Fast.signPrepared`: the FORS secret streams of eight trees squeezed together and unpacked in place (`Fast.Fors.derive`), only the selected secrets serialized, FORS leaves and Merkle parents hashed eight at a time (`Fors.leaves`, `hashEight`), and each level's address prefix computed once (`ParentLevel`) | `Gen.sign concreteHashes`, with `key.toSecretKey` | `Fast.signPrepared_eq` | `prepared_sign_eq_reviewed` |
+| signing | `Fast.signPrepared`: the FORS secret streams of eight trees squeezed together and unpacked in place (`Fast.Fors.derive`), only the selected secrets serialized, FORS leaves and Merkle parents hashed eight at a time (`Fors.leaves`, `hashEight`), each level's address prefix computed once (`ParentLevel`), and WOTS chains sorted by length, advanced together through their common steps and restored to signature order (`Fast.SignChains.run`) | `Gen.sign concreteHashes`, with `key.toSecretKey` | `Fast.signPrepared_eq` | `prepared_sign_eq_reviewed` |
 | verification | `Fast.verify`, over views of the signature buffer, with WOTS chains recovered by `FastKeccak.Chain.recover` and FORS openings climbed four at a time | `Gen.verify concreteHashes` | `Fast.verify_with_fast_hashes` | `verify_eq_reviewed` |
 | randomizer search | `Fast.randomizer`: for the standard 132-byte input, eight counters per `Eight.permute8` from one padded template, testing only the top-layer leaf and decoding the full digest for the winning counter; the reference search otherwise and for the final partial batch | `Gen.randomizer concreteHashes` | `Fast.randomizer_eq` | `Implementation.fast_randomizer_eq` |
-| WOTS counter search | `Fast.wotsCounter`, four candidates per batch | `Gen.wotsCounter concreteHashes` | `Fast.wotsCounter_eq` | `Implementation.wotsCounter_eq` |
+| WOTS counter search | `Fast.wotsCounter`: eight candidates per `Eight.permute8` when the eight-way switch is on, four per batch otherwise, testing only the three digest lanes the digit sum needs | `Gen.wotsCounter concreteHashes` | `Fast.wotsCounter_eq` | `Implementation.wotsCounter_eq` |
 
 Each equality holds for every argument. That includes keys, messages and signatures of the
 wrong length, every tree height, and every search limit and start. No theorem assumes a
@@ -91,6 +91,7 @@ trusts the following:
 | `scripts/check_runners.py` | `Formal` | `ref` and `fast` disagree on a corpus request, or exceed the memory or start-up budget. `--standard-signing` also has `fast` and `fast-native` reproduce the standard-profile signature from `Tests/Spec.lean` |
 | `benchVerify --leaves`, `benchVerify-native --leaves` | `Formal` | eight-leaf WOTS generation differs from leaf-by-leaf `wotsPkNode` |
 | `benchVerify --fors`, `benchVerify-native --fors` | `Formal` | `Fast.forsSign` differs from the reference `Gen.forsSign` on 16 selected indices or on an out-of-range index, or its SHAKE secret streams differ |
+| `benchVerify --wots`, `benchVerify-native --wots` | `Formal` | `Fast.wotsValues` differs from scalar chain stepping on edge-case and mixed digit lists, a short public seed, seeds of 95–97 bytes, or the digits that `Fast.wotsCounter` finds for 97 messages, or a found digit list does not sum to the target |
 | `benchVerify --randomizer`, `benchVerify-native --randomizer` | `Formal` | `Fast.randomizer` and the reference `Gen.randomizer` return different results for 97 standard-key messages |
 | `scripts/fuzz_sign.py`, `scripts/fuzz_verify.py` | `Formal differential campaign` | fast Lean, the reference runner, `evm/sphincs.py`, leanVM or the Solidity verifier disagree |
 
@@ -101,10 +102,11 @@ for the four-way and eight-way Keccak kernels with `-march=native` and LLVM's SL
 on. Key generation, signing, the searches and verification use these kernels. On a host with AVX-512 it also re-elaborates `HashSigTools.Fast.Chain8` with
 `hashsig.eightChains=true`, so WOTS chains are advanced eight at a time instead of four. That is the
 one Lean definition in which `fast-native` can differ from `fast`. `Chain8.batch8` reads it, and so
-do `Fast.LeafBatch.lastChains` and `Fast.hashEight`, through the exported global that `Chain8`'s object defines and
+do `Fast.LeafBatch.lastChains`, `Fast.hashEight`, `Fast.runCounter` and `Fast.SignChains.run`, through the exported global that `Chain8`'s object defines and
 initializes; the native build replaces that object, so every reader sees `true`. The proofs are
 checked with the switch `false`. They cover both values because the switch is `opaque`, and
-`Chain8.batch8_eq`, `LeafBatch.lastChains_eq` and `hashEight_eq` are proved by cases on it. The script prints which schedule it chose, and the
+`Chain8.batch8_eq`, `LeafBatch.lastChains_eq` and `hashEight_eq` are proved by cases on it, and the
+proofs for `runCounter` and `SignChains.run` reduce both branches to the same result. The script prints which schedule it chose, and the
 [shared README](../vendor/hashsig-tools/HashSigTools/Fast/README.md#the-cpu-specific-build) gives
 the details. The vector instructions are LLVM's. CI replays both corpora through it.
 `scripts/fuzz_sign.py --fast-runner fast-native` and `scripts/fuzz_verify.py --fast-runner

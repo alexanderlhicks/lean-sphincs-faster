@@ -38,6 +38,8 @@ jobs:
           .lake/build/bin/benchVerify-native --fors
           .lake/build/bin/benchVerify --randomizer
           .lake/build/bin/benchVerify-native --randomizer
+          .lake/build/bin/benchVerify --wots
+          .lake/build/bin/benchVerify-native --wots
           python3 scripts/check_runners.py --runner fast-native --fast-only --corpus Tests/RunnerCorpus.jsonl --standard-signing
           python3 scripts/check_runners.py --runner fast-native --fast-only --corpus Tests/SigningSearches.jsonl
       - uses: actions/setup-python@v5

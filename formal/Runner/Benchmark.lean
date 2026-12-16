@@ -219,14 +219,65 @@ private def benchRandomizer : IO Unit := do
   let us := fun (xs : Array Nat) ↦ (xs.qsort (· < ·))[xs.size / 2]!.toFloat / 1000
   IO.println s!"Randomizer ({attempts} trials over 96 messages): scalar {us oldTimes} µs, batched {us newTimes} µs"
 
+/-- Original scalar signing path, including SHAKE output and serialization. -/
+private def scalarValues (P S : Spec.Bytes) (ds : List Nat) : Spec.Bytes :=
+  let starts := Id.run (Gen.wotsSecrets Fast.hashes P S 0 257 31)
+  let header := Fast.chainHeader P 0 257 31
+  let values := starts.zipIdx.map fun (x, j) ↦
+    Fast.chainWith header P 0 257 31 j x 0 (ds.getD j 0)
+  values.flatten
+
+private def timeValues (f : List Nat → Spec.Bytes) (ds : List Nat) : IO (Spec.Bytes × Nat) := do
+  let t ← IO.monoNanosNow
+  let values := f ds
+  return (values, (← IO.monoNanosNow) - t)
+
+private def benchWots : IO Unit := do
+  let S := List.replicate 32 0
+  let (_, key) := Fast.prepare S Profile.standard.b
+  let P := key.P
+  let check := fun p s ds ↦ do
+    unless scalarValues p s ds == Fast.wotsValues p s 0 257 31 ds do
+      throw (IO.userError "WOTS endpoint mismatch")
+  let mixed := (List.range V).map fun i ↦ (i * 13) % W
+  for ds in [[], [15, 0, 7], List.replicate V 0, List.replicate V 15,
+             mixed, mixed.reverse, mixed ++ [5, 6]] do
+    check P S ds
+  check (P.drop 1) S mixed
+  for n in [95, 96, 97] do check P (List.replicate n 1) mixed
+  let mut search := #[]
+  let mut scalar := #[]
+  let mut packed := #[]
+  let mut trials := 0
+  for i in [:97] do
+    let m := be N i
+    let t0 ← IO.monoNanosNow
+    let some (c, ds) := Fast.wotsCounter P 0 257 31 m ATTEMPTS 0 |
+      throw (IO.userError "WOTS search exhausted")
+    let t1 ← IO.monoNanosNow
+    let old := scalarValues P S
+    let fast := Fast.wotsValues P S 0 257 31
+    let first := i % 2 == 0
+    let (a, t) ← timeValues (if first then old else fast) ds
+    let (b, u) ← timeValues (if first then fast else old) ds
+    unless a == b && ds.sum == T do throw (IO.userError s!"WOTS mismatch at sample {i}")
+    if i > 0 then
+      trials := trials + c + 1
+      search := search.push (t1 - t0)
+      scalar := scalar.push (if first then t else u)
+      packed := packed.push (if first then u else t)
+  let us := fun (xs : Array Nat) ↦ (xs.qsort (· < ·))[xs.size / 2]!.toFloat / 1000
+  IO.println s!"WOTS ({trials} trials over 96 messages): counter {us search} µs, scalar values {us scalar} µs, batched values {us packed} µs"
+
 def main (args : List String) : IO Unit := do
+  if args == ["--wots"] then return ← benchWots
   if args == ["--randomizer"] then return ← benchRandomizer
   if args == ["--fors"] then return ← benchFors
   if args == ["--leaves"] then return ← benchLeaves
   let (file, enforce) ← match args with
     | [file] => pure (file, false)
     | [file, "--check"] => pure (file, true)
-    | _ => throw (IO.userError "usage: benchVerify --randomizer or --fors or --leaves or benchVerify CORPUS [--check]")
+    | _ => throw (IO.userError "usage: benchVerify (--wots|--randomizer|--fors|--leaves|CORPUS [--check])")
   let mut cases := #[]
   for line in ← IO.FS.lines file do
     match parseCase line with
