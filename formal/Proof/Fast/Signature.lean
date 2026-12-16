@@ -94,14 +94,29 @@ private theorem byte_eq (v : Span) (i : Nat) : v.byte i = FastKeccak.byte v.toBy
     rw [List.getElem?_eq_none (by simpa using Nat.le_of_not_gt h)]
     rfl
 
+private theorem nodeWith_eq (v : Span) :
+    v.node = nodeWith (fun i ↦ v.byte i.val) := by
+  unfold node
+  split
+  · rename_i h
+    congr 1
+    funext i
+    unfold fullByte byte
+    rw [dite_eq_left (by omega : i.val < v.size)]
+    change (v.buffer.get _ _).toUInt64 = _
+    congr 2
+    exact offset_eq v h.2 i
+  · rfl
+
 theorem node_eq (v : Span) : v.node = readNode v.toBytes := by
-  simp only [node, word, readNode, byte_eq, readWord]
+  rw [nodeWith_eq]
+  simp only [nodeWith, wordWith, readNode, byte_eq, readWord]
   simp only [Nat.add_zero, UInt64.shiftLeft_zero]
   congr 1
   apply UInt16.eq_of_toBitVec_eq
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
-  interval_cases i <;> simp [BitVec.shiftLeft_eq']
+  interval_cases i <;> simp [BitVec.shiftLeft_eq'] <;> rfl
 
 theorem writeNode_node (v : Span) (h : v.size = N) : writeNode v.node = v.toBytes := by
   rw [node_eq, writeNode_readNode _ (by simpa)]

@@ -246,7 +246,18 @@ private def benchTrees : IO Unit := do
   let us := fun (xs : Array Nat) ↦ (xs.qsort (· < ·))[xs.size / 2]!.toFloat / 1000
   IO.println s!"Lower WOTS tree (µs): full {us oldTimes}, fused {us newTimes}"
 
+/-- Include unaligned nodes and short spans with nonzero bytes just beyond
+the view. A wide load must respect the span boundary. -/
+private def checkNodeReads : IO Unit := do
+  let bytes := Span.ofBytes ((List.range (3 * N)).map fun i ↦ (i + 1).toUInt8)
+  for start in [:N] do
+    for size in [:N + 2] do
+      let view := (bytes.drop start).take size
+      unless writeNode view.node == writeNode (readNode view.toBytes) do
+        throw (IO.userError s!"node mismatch at offset {start}, length {size}")
+
 private def benchFors : IO Unit := do
+  checkNodeReads
   checkForsStreams
   let P := (List.range N).map Nat.toUInt8
   let S := (List.range 32).map Nat.toUInt8
@@ -265,6 +276,17 @@ private def benchFors : IO Unit := do
     let (b, u, y) ← timeOpening (if first then fused else full) (257 + i)
     unless a == b && a.1.length == N && a.2.length == K * (A + 1) * N do
       throw (IO.userError s!"FORS mismatch at sample {i}")
+    let sig := Span.ofBytes a.2
+    unless writeNode (ViewVerify.forsRoot P (257 + i) 31 indices sig) == a.1 do
+      throw (IO.userError s!"FORS recovery mismatch at sample {i}")
+    if i == 0 then
+      let header := singleInit (treePrefix P 0 257 FORS_TREE 31).toArray
+      let openings := (indices.zip (sig.chunks ((A + 1) * N))).zipIdx
+      for n in [:K + 1] do
+        let xs := openings.take n
+        let roots := ViewVerify.openingRoots header xs
+        unless roots.map writeNode == (xs.map (ViewVerify.openingRoot header)).map writeNode do
+          throw (IO.userError s!"FORS batch mismatch with {n} openings")
     if i == 0 then
       IO.println s!"FORS heartbeats ({K} trees): full {x}, fused {y}"
     else
