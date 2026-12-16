@@ -302,10 +302,20 @@ together. Nine rate blocks contain exactly 68 secrets of 18 bytes each.
 The reader unpacks 15 such groups directly from the states, then takes
 the first nine lanes of block 136 for the final four secrets. Each tree
 has 1,024 secrets. Only the selected secret is serialized for its opening.
-Partial batches of trees use the same layout with scalar SHAKE.
-The [FORS proof](Proof/Fast/Fors.lean) checks the lane order, tree numbers,
-leaf addresses and selected secret, including out-of-range indices. The
-[signing proof](Proof/Fast/Signing.lean) relates the openings to the reference.
+The signer finishes each batch of eight trees before squeezing the next.
+Partial batches use the same layout with scalar SHAKE. The
+[FORS proof](Proof/Fast/Fors.lean) checks the stream order, tree numbers,
+leaf addresses and selected secret, including out-of-range indices.
+
+The [FORS tree builder](Fast/ForsTree.lean) hashes 16 leaves and immediately
+combines them into eight parents. At each of the first seven levels it saves
+the requested sibling and passes the parents to the next level in groups
+of four. Only the last eight nodes and their ancestors use the general
+array-based tree builder. This avoids storing 2,032 array entries per tree.
+The [tree opening proof](Proof/Fast/ForsTree.lean) establishes equality of
+the root and path for any sibling selection function. The
+[signing proof](Proof/Fast/Signing.lean) checks that collecting the openings
+in batches preserves the order of the roots and signature bytes.
 
 [Merkle construction](Fast/Tree.lean) computes the address prefix and
 global index offset once per level for both FORS and WOTS trees. Full
@@ -400,18 +410,24 @@ taskset -c 24 .lake/build/bin/benchVerify-native --fors
 
 The [benchmark](Runner/Benchmark.lean) checks every secret in 19 trees
 against the continuous lane reader with 135-, 136- and 137-byte inputs.
-It checks selected secrets at group boundaries and compares complete
-roots and openings to the reference with fast hashes. It then measures
-40 calls to `forsSign` for 16 trees, varying the tree address after a warm-up.
+It checks every opening in one 1,024-leaf tree plus index 1,024 against a
+precomputed tree. It also checks complete FORS results against the reference
+with fast hashes. After a warm-up, it alternates the full and fused signers
+for 40 tree addresses and compares both outputs outside the timers.
 
-On the shared AVX-512 host, the standalone benchmark gave the following
-median times in milliseconds.
+Median time in milliseconds for 16 trees on a shared AVX-512 host follows.
+The full version holds all secret streams and builds every Merkle level
+as an array. The fused version is the current signer.
 
-| CPU | Portable | Native |
-| --- | ---: | ---: |
-| 20 | 23.8 | 9.1 |
-| 24 | 23.5 | 8.0 |
-| 28 | 23.4 | 8.9 |
+| CPU | Portable full | Portable fused | Native full | Native fused |
+| --- | ---: | ---: | ---: | ---: |
+| 8 | 24.61 | 23.71 | 8.05 | 7.28 |
+| 20 | 24.23 | 23.55 | 8.06 | 7.04 |
+| 28 | 27.04 | 24.64 | 8.27 | 7.40 |
+
+For the warm-up address, Lean's heartbeat count fell from 159,668 to
+129,832 native and from 155,588 to 125,752 portable. This counter tracks
+allocation events. The process memory figures below include the runtime.
 
 ### Randomizer benchmark
 
@@ -481,32 +497,33 @@ PYTHONPATH=vendor/hashsig-tools/python taskset -c 25 python3 -m hashsig_tools.be
   --runner .lake/build/bin/fast-native --runs 24 --keygens 9 --leanvm .lake/libleanvm.so
 ```
 
-We alternated the previous and current runners on CPUs 13, 16 and 25 of
-a shared AVX-512 host. The previous runner used scalar WOTS signing chains
-and a four-way counter search. Both versions already batched the randomizer
-search, FORS and WOTS tree construction. After a warm-up each runner generated
-12 keys and signed 96 messages per CPU. All public keys and signatures
-matched byte for byte. The table shows pooled wall-clock medians in milliseconds.
+We alternated the previous and current runners on CPUs 8, 20 and 28 of a
+shared AVX-512 host. Both versions already batched WOTS signing and the
+randomizer search. The change here is FORS signing. After a warm-up each
+runner signed 96 messages per CPU. All public keys and signatures matched
+byte for byte. The table gives pooled wall-clock medians in milliseconds.
+The final column uses the median of the 288 individual time reductions
+for matching messages on the same CPU.
 
-| Operation | Previous native | Current native | Previous portable | Current portable |
-| --- | ---: | ---: | ---: | ---: |
-| Standard key generation | 134.3 | 130.2 | 394.6 | 386.5 |
-| Signing | 26.49 | 22.54 | 62.57 | 61.68 |
+| Signing build | Previous | Fused FORS | Median paired reduction |
+| --- | ---: | ---: | ---: |
+| Native | 16.83 | 15.64 | 7.7% |
+| Portable | 60.69 | 58.72 | 2.8% |
 
-For each message on each CPU we also divided the new signing time by the
-previous signing time. The median reduction across these 288 pairs was
-11.3% native and 0.5% portable. The portable difference was small compared
-with run-to-run variation. Key generation code was unchanged.
+In a separate memory check on CPU 12 we alternated seven fresh processes
+per build and version. Each prepared one standard key and signed the first
+eight messages. Median peak RSS from Linux `/proc/PID/status` (`VmHWM`)
+fell from 72.4 to 70.5 MiB native and from 70.5 to 68.4 MiB portable.
 
 In separate comparisons with leanVM 0.23.0, the public key and all 24
 signatures matched byte for byte on both CPUs. The table shows medians
 in milliseconds for nine key generations and 24 signatures per CPU.
 Host load varied between runs. Compare implementations within each run.
 
-| Operation | Lean native CPU 27 | leanVM CPU 27 | Lean native CPU 31 | leanVM CPU 31 |
+| Operation | Lean native CPU 14 | leanVM CPU 14 | Lean native CPU 27 | leanVM CPU 27 |
 | --- | ---: | ---: | ---: | ---: |
-| Standard key generation | 117.0 | 76.2 | 113.0 | 89.8 |
-| Signing | 18.7 | 91.4 | 19.1 | 96.4 |
+| Standard key generation | 70.6 | 72.5 | 77.3 | 75.1 |
+| Signing | 13.9 | 84.5 | 15.1 | 80.0 |
 
 Omit `--runner` to measure the portable build.
 Use an available core and the leanVM 0.23.0 library built above. Omit `--leanvm` for Lean

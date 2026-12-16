@@ -2,7 +2,7 @@ module
 
 public import Fast.Signing
 public import Proof.Fast.Parallel
-public import Proof.Fast.Fors
+public import Proof.Fast.ForsTree
 public import Proof.Fast.Search
 public import Proof.Fast.LeafBatch
 
@@ -98,7 +98,7 @@ private theorem forsSigningOpening_eq (P : Bytes) (tree keypair c s : Nat)
       (Fors.single 15 (Fors.initial input)) =
       referenceForsOpening P tree keypair c s (forsMaterial input) := by
   unfold forsSigningOpening referenceForsOpening forsMaterial
-  simp only [Id.run, nodeAt_eq]
+  simp only [Fors.treeOpening_eq, Fors.opening, Fors.row, Id.run, nodeAt_eq]
   rw [show 2 ^ A * N = 2 ^ A / 4 * 72 by decide, chunks_starts,
     Fors.secret_eq, Fors.leaves_eq, Fors.single_initial, forsLevels_eq P tree keypair c _ hP]
 
@@ -113,6 +113,23 @@ private theorem referenceForsOpening_eq (P : Bytes) (tree keypair c s : Nat)
         let path := (List.range A).map fun z ↦ (levels.getD z []).getD ((s / 2 ^ z).xor 1) []
         pure (roots ++ (levels.getD A []).getD 0 [], sig ++ secrets.getD s [] ++ path.flatten)) := by
   simp only [referenceForsOpening, Id.run, Bind.bind, Pure.pure, mapM_id, List.append_assoc]
+
+private theorem collect_eq (header : Packed) (xs : List Fors.Material) (roots sig : Bytes) :
+    let openings := xs.map (forsEntry header)
+    (roots ++ (openings.map Prod.fst).flatten, sig ++ (openings.map Prod.snd).flatten) =
+      xs.foldl (forsSigningStep header) (roots, sig) := by
+  induction xs generalizing roots sig with
+  | nil => simp
+  | cons x xs ih =>
+    rw [List.foldl_cons, forsSigningStep, ← ih]
+    simp only [List.map_cons, List.flatten_cons, List.append_assoc]
+
+private theorem openings_eq (header : Packed) (input : Nat → Bytes) (xs : List Fors.Entry) :
+    forsOpenings header input xs =
+      (Fors.derive input xs).foldl (forsSigningStep header) ([], []) := by
+  rw [← collect_eq]
+  simp only [forsOpenings, Fors.mapDerived_eq, Fors.derive_eq, List.map_map, List.nil_append,
+    Function.comp_def]
 
 attribute [local irreducible] hashes Gen.forsNode Gen.secrets Gen.merkle forsSigningOpening in
 private theorem forsSigningStep_eq (P : Bytes) (tree keypair : Nat) (hP : P.length = N)
@@ -132,7 +149,7 @@ private theorem forsSigningStep_eq (P : Bytes) (tree keypair : Nat) (hP : P.leng
         pure (roots ++ (levels.getD A []).getD 0 [], sig ++ sk.getD s [] ++ path.flatten) : Id _) := by
   rcases acc with ⟨roots, sig⟩
   rcases entry with ⟨s, c⟩
-  unfold forsSigningStep
+  unfold forsSigningStep forsEntry
   dsimp only
   rw [forsSigningOpening_eq _ _ _ _ _ _ hP]
   exact referenceForsOpening_eq P tree keypair c s (forsMaterial (input c)) roots sig
@@ -158,7 +175,7 @@ private theorem forsSignWith_eq (P : Bytes) (tree keypair : Nat) (indices : List
   simp only [Id.run, Bind.bind, Pure.pure, hashNode_eq]
   have foldl_id {α β : Type} (xs : List α) (f : β → α → Id β) (init : β) :
       (xs.foldlM f init : β) = xs.foldl f init := List.idRun_foldlM
-  rw [foldl_id, Fors.derive_eq, List.foldl_map]
+  rw [foldl_id, openings_eq, Fors.derive_eq, List.foldl_map]
   congr 2 <;> congr 1 <;> congr 1
   all_goals
     funext acc entry

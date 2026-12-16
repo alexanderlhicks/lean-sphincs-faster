@@ -168,6 +168,39 @@ private def checkForsStreams : IO Unit := do
       unless Fast.Fors.secret groups s == ((expected[s]?).map Fast.writeNode).getD [] do
         throw (IO.userError s!"FORS secret selection mismatch at {s}")
 
+/-- Precompute one full tree and check every sibling choice against it. -/
+private def checkForsPaths (P S : Spec.Bytes) : IO Unit := do
+  let c := 13
+  let header := singleInit (treePrefix P 0 257 FORS_TREE 31).toArray
+  let input := P ++ adrs 0 257 FORS_PRF 31 0 (c * 2 ^ A) ++ S
+  let groups := Fors.single 15 (Fors.initial input)
+  let leaves := Fors.leaves (withHeight header 0) (c * 2 ^ A) 0 groups
+  let levels := merkleNodes (forsParentLevel header c) A leaves.toArray
+  for s in [:2 ^ A + 1] do
+    let path := (List.range A).map fun z ↦ nodeAt levels z ((s / 2 ^ z).xor 1)
+    let expected := (nodeAt levels A 0, Fors.secret groups s ++ path.flatten)
+    unless forsSigningOpening c s header groups == expected do
+      throw (IO.userError s!"FORS opening mismatch at leaf {s}")
+
+/-- Previous signer with all streams, leaves and Merkle levels materialized. -/
+private def fullFors (P S : Spec.Bytes) (indices : List Nat) (tree : Nat) : Spec.Bytes × Spec.Bytes :=
+  let header := singleInit (treePrefix P 0 tree FORS_TREE 31).toArray
+  let input := fun c ↦ P ++ adrs 0 tree FORS_PRF 31 0 (c * 2 ^ A) ++ S
+  let (roots, sig) := (Fors.derive input indices.zipIdx).foldl (fun (roots, sig) ((s, c), groups) ↦
+    let leaves := Fors.leaves (withHeight header 0) (c * 2 ^ A) 0 groups
+    let (root, path) := Fors.opening (forsParentLevel header c) (fun z ↦ (s / 2 ^ z).xor 1)
+      A leaves.toArray
+    (roots ++ root, sig ++ (Fors.secret groups s ++ path))) (([] : Spec.Bytes), ([] : Spec.Bytes))
+  (writeNode (hashNode (P ++ adrs 0 tree FORS_ROOTS 31 ++ roots)), sig)
+
+private def timeFors (f : Nat → Spec.Bytes × Spec.Bytes) (tree : Nat) :
+    IO ((Spec.Bytes × Spec.Bytes) × Nat × Nat) := do
+  let before ← IO.getNumHeartbeats
+  let start ← IO.monoNanosNow
+  let result := f tree
+  let elapsed := (← IO.monoNanosNow) - start
+  return (result, elapsed, (← IO.getNumHeartbeats) - before)
+
 private def benchFors : IO Unit := do
   checkForsStreams
   let P := (List.range N).map Nat.toUInt8
@@ -176,16 +209,24 @@ private def benchFors : IO Unit := do
   for xs in [indices, [1024, 0, 0]] do
     unless Fast.forsSign P S 257 31 xs == Id.run (Gen.forsSign Fast.hashes P S 257 31 xs) do
       throw (IO.userError "FORS root or opening mismatch")
-  let mut times := #[]
+  checkForsPaths P S
+  let full := fullFors P S indices
+  let fused := fun tree ↦ Fast.forsSign P S tree 31 indices
+  let mut fullTimes := #[]
+  let mut fusedTimes := #[]
   for i in [:41] do
-    let start ← IO.monoNanosNow
-    let (root, sig) := Fast.forsSign P S (257 + i) 31 indices
-    let elapsed := (← IO.monoNanosNow) - start
-    unless root.length == N && sig.length == K * (A + 1) * N do
-      throw (IO.userError "bad FORS output length")
-    if i > 0 then times := times.push elapsed
-  let median := (times.qsort (· < ·))[times.size / 2]!
-  IO.println s!"FORS signing ({K} trees): {median.toFloat / 1000000} ms"
+    let first := i % 2 == 0
+    let (a, t, x) ← timeFors (if first then full else fused) (257 + i)
+    let (b, u, y) ← timeFors (if first then fused else full) (257 + i)
+    unless a == b && a.1.length == N && a.2.length == K * (A + 1) * N do
+      throw (IO.userError s!"FORS mismatch at sample {i}")
+    if i == 0 then
+      IO.println s!"FORS heartbeats ({K} trees): full {x}, fused {y}"
+    else
+      fullTimes := fullTimes.push (if first then t else u)
+      fusedTimes := fusedTimes.push (if first then u else t)
+  let ms := fun (xs : Array Nat) ↦ (xs.qsort (· < ·))[xs.size / 2]!.toFloat / 1000000
+  IO.println s!"FORS signing ({K} trees): full {ms fullTimes} ms, fused {ms fusedTimes} ms"
 
 private def timeSearch (search : Nat → Fast.Search.Result) (start : Nat) :
     IO (Fast.Search.Result × Nat) := do

@@ -14,7 +14,7 @@
 | automated-profile key generation | `Formal automated keygen`, weekly | the fast runner's automated public key differs from the independent fixture |
 | `scripts/worked_example.py --check` | `Formal automated keygen` | `WorkedExample.md` no longer matches the reference runner |
 | `benchVerify --leaves` and `benchVerify-native --leaves` | `Formal` | eight-leaf WOTS generation differs from leaf-by-leaf generation |
-| `benchVerify --fors` and `benchVerify-native --fors` | `Formal` | `Fast.forsSign` differs from the reference `Gen.forsSign` on 16 selected indices or on an out-of-range index, or its SHAKE secret streams differ |
+| `benchVerify --fors` and `benchVerify-native --fors` | `Formal` | `Fast.forsSign` differs from the reference `Gen.forsSign` on 16 selected indices or on an out-of-range index, its SHAKE secret streams differ, an opening of one tree differs from a precomputed tree for any of the 1,024 leaves or index 1,024, or the fused signer differs from the array-based one on any of 40 tree addresses |
 | `benchVerify --wots` and `benchVerify-native --wots` | `Formal` | batched WOTS signing values differ from scalar chain stepping, or a counter-search result does not meet the digit-sum target |
 | `benchVerify --randomizer` and `benchVerify-native --randomizer` | `Formal` | `Fast.randomizer` differs from `Gen.randomizer` on 97 standard-key messages |
 | `benchVerify --check` | by hand, on an idle core pinned with `taskset` | full verification exceeds three times the packed-permutation floor. Hosted runners are too noisy for it |
