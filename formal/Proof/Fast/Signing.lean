@@ -4,7 +4,8 @@ public import Fast.Signing
 public import Proof.Fast.Parallel
 public import Proof.Fast.ForsTree
 public import Proof.Fast.Search
-public import Proof.Fast.LeafBatch
+public import Proof.Fast.LeafSource
+public import HashSigTools.Proof.Tree8
 
 @[expose] public section
 
@@ -192,7 +193,54 @@ private theorem forsSign_eq (P S : Bytes) (tree keypair : Nat) (indices : List N
     unfold referenceForsSignWith Gen.forsSign
     rfl
 
-attribute [local irreducible] wotsLevels Gen.merkle Gen.wotsPk Gen.wotsSign in
+private theorem level_eq (l : ParentLevel) (xs : Array Node) :
+    Tree8.level l.block xs = (parentLevel l xs).toArray := by
+  rw [parentLevel_eq]
+  rfl
+
+private theorem opening_step (level : Nat → ParentLevel) (pick : Nat → Nat)
+    (h : Nat) (xs : Array Node) :
+    Fors.opening level pick (h + 1) xs =
+      saveSibling [] xs[pick 0]? (Fors.opening (fun k ↦ level (k + 1))
+        (fun k ↦ pick (k + 1)) h (parentLevel (level 1) xs).toArray) := by
+  simpa only [saveSibling, Array.toArray_toList, Array.getElem?_toList] using
+    Fors.opening_succ level pick h xs.toList
+
+attribute [local irreducible] Fors.opening Tree8.level parentLevel saveSibling in
+private theorem opening_model (level : Nat → ParentLevel) (pick : Nat → Nat) (xs : Array Node) :
+    Tree8.model false (fun z ↦ (level z).block) pick saveSibling
+      (Fors.opening (fun k ↦ level (k + 2)) (fun k ↦ pick (k + 2)) 3)
+      2 0 xs = Fors.opening level pick 5 xs := by
+  rw [opening_step _ _ 4, opening_step _ _ 3]
+  simp only [Tree8.model, level_eq]
+  rfl
+
+attribute [local irreducible] LeafBatch.generate LeafBatch.run8 wotsPkNode merkleNodes in
+theorem wotsOpening_eq (P S : Bytes) (layer tree leaf : Nat) :
+    wotsOpening P S layer tree leaf =
+      let levels := wotsLevels P S layer tree 5 false
+      (nodeAt levels 5 0,
+        ((List.range 5).map fun z ↦ nodeAt levels z ((leaf / 2 ^ z).xor 1)).flatten) := by
+  change _ = Fors.opening (treeParentLevel P layer tree) (fun z ↦ (leaf / 2 ^ z).xor 1) 5
+    (LeafBatch.generate P S layer tree (List.range (2 ^ 5))).toArray
+  unfold wotsOpening
+  rw [Tree8.build_eq, LeafBatch.treeSource_eq, Tree8.read_leaves _ (wotsPkNode P S layer tree)
+    (fun i ↦ LeafBatch.run8_eq P S layer tree (Tree8.indices i)), LeafBatch.generate_eq,
+    List.range_eq_range']
+  exact opening_model _ _ _
+
+private theorem lower_opening (P S : Bytes) (layer tree leaf : Nat) (hl : layer < 2) :
+    wotsOpening P S layer tree leaf =
+      let h := LAYERS.getD layer 0
+      let levels := wotsLevels P S layer tree h false
+      (nodeAt levels h 0,
+        ((List.range h).map fun z ↦ nodeAt levels z ((leaf / 2 ^ z).xor 1)).flatten) := by
+  have height : LAYERS.getD layer 0 = 5 := by
+    rcases (show layer = 0 ∨ layer = 1 by omega) with rfl | rfl <;> rfl
+  rw [height]
+  exact wotsOpening_eq _ _ _ _ _
+
+attribute [local irreducible] wotsOpening wotsLevels Gen.merkle Gen.wotsPk Gen.wotsSign in
 private theorem signLower_eq (key : SecretKey) (index layer : Nat) (message : Bytes) :
     signLower key index layer message = Gen.signLayer hashes key index layer message := by
   unfold signLower
@@ -203,7 +251,7 @@ private theorem signLower_eq (key : SecretKey) (index layer : Nat) (message : By
     have hl : layer < 2 := by omega
     unfold Gen.signLayer
     rcases position index layer with ⟨tree, leaf⟩
-    simp only [Bind.bind, Pure.pure, wotsSign_eq, hl, ↓reduceIte, mapM_id]
+    simp only [lower_opening _ _ _ _ _ hl, Bind.bind, Pure.pure, wotsSign_eq, hl, ↓reduceIte, mapM_id]
     generalize Gen.wotsSign hashes key.P key.S layer tree leaf message = output
     cases output with
     | none => rfl

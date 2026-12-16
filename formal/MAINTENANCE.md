@@ -13,6 +13,7 @@
 | `scripts/fuzz_sign.py`, `scripts/fuzz_verify.py` | `Formal differential campaign`: nightly with the date as seed, by hand with any seed, and a short run on pull requests that change the campaign | fast Lean, the reference runner, `evm/sphincs.py` and leanVM bindings 0.23.0 disagree on a public key, a signature, a refusal or a verdict; or a verifier exit goes unreached |
 | automated-profile key generation | `Formal automated keygen`, weekly | the fast runner's automated public key differs from the independent fixture |
 | `scripts/worked_example.py --check` | `Formal automated keygen` | `WorkedExample.md` no longer matches the reference runner |
+| `benchVerify --trees` and `benchVerify-native --trees` | `Formal` | the shared-input leaf source or the fused lower-tree opening differs from the complete Merkle levels |
 | `benchVerify --leaves` and `benchVerify-native --leaves` | `Formal` | eight-leaf WOTS generation differs from leaf-by-leaf generation |
 | `benchVerify --fors` and `benchVerify-native --fors` | `Formal` | `Fast.forsSign` differs from the reference `Gen.forsSign` on 16 selected indices or on an out-of-range index, its SHAKE secret streams differ, an opening of one tree differs from a precomputed tree for any of the 1,024 leaves or index 1,024, or the fused signer differs from the array-based one on any of 40 tree addresses |
 | `benchVerify --wots` and `benchVerify-native --wots` | `Formal` | batched WOTS signing values differ from scalar chain stepping, or a counter-search result does not meet the digit-sum target |

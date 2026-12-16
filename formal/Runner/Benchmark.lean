@@ -193,13 +193,51 @@ private def fullFors (P S : Spec.Bytes) (indices : List Nat) (tree : Nat) : Spec
     (roots ++ root, sig ++ (Fors.secret groups s ++ path))) (([] : Spec.Bytes), ([] : Spec.Bytes))
   (writeNode (hashNode (P ++ adrs 0 tree FORS_ROOTS 31 ++ roots)), sig)
 
-private def timeFors (f : Nat → Spec.Bytes × Spec.Bytes) (tree : Nat) :
+private def timeOpening (f : Nat → Spec.Bytes × Spec.Bytes) (tree : Nat) :
     IO ((Spec.Bytes × Spec.Bytes) × Nat × Nat) := do
   let before ← IO.getNumHeartbeats
   let start ← IO.monoNanosNow
   let result := f tree
   let elapsed := (← IO.monoNanosNow) - start
   return (result, elapsed, (← IO.getNumHeartbeats) - before)
+
+/-- Compare every lower-tree opening against the complete Merkle levels,
+varying both the tree address and layer. -/
+private def benchTrees : IO Unit := do
+  let P := (List.range N).map Nat.toUInt8
+  let S := (List.range 32).map Nat.toUInt8
+  for size in [32, 95, 96, 97] do
+    let seed := List.replicate size (1 : UInt8)
+    let start := 2 ^ 32 - 8
+    let src := Fast.LeafBatch.treeSource P seed 1 257 start
+    let batch := (FastKeccak.Tree8.next src).1
+    let expected := Fast.LeafBatch.run8 P seed 1 257 (FastKeccak.Tree8.indices start)
+    let encode := fun b ↦ (FastKeccak.Tree8.prepend b []).map Fast.writeNode
+    unless encode batch == encode expected do
+      throw (IO.userError s!"WOTS input mismatch at seed length {size}")
+  let mut oldTimes := #[]
+  let mut newTimes := #[]
+  for i in [:129] do
+    let tree := i + 257
+    let leaf := i / 2 % 32
+    let layer := i % 2
+    let full := fun j ↦
+      let levels := wotsLevels P S layer tree 5 false
+      let path := (List.range 5).map fun z ↦ nodeAt levels z ((j / 2 ^ z).xor 1)
+      (nodeAt levels 5 0, path.flatten)
+    let fused := wotsOpening P S layer tree
+    let first := (i / 64) % 2 == i % 2
+    let (a, t, x) ← timeOpening (if first then full else fused) leaf
+    let (b, u, y) ← timeOpening (if first then fused else full) leaf
+    unless a == b && a.1.length == N && a.2.length == 5*N do
+      throw (IO.userError s!"WOTS tree mismatch in layer {layer}, leaf {leaf}")
+    if i == 0 then
+      IO.println s!"Lower tree heartbeats: full {x}, fused {y}"
+    else
+      oldTimes := oldTimes.push (if first then t else u)
+      newTimes := newTimes.push (if first then u else t)
+  let us := fun (xs : Array Nat) ↦ (xs.qsort (· < ·))[xs.size / 2]!.toFloat / 1000
+  IO.println s!"Lower WOTS tree (µs): full {us oldTimes}, fused {us newTimes}"
 
 private def benchFors : IO Unit := do
   checkForsStreams
@@ -216,8 +254,8 @@ private def benchFors : IO Unit := do
   let mut fusedTimes := #[]
   for i in [:41] do
     let first := i % 2 == 0
-    let (a, t, x) ← timeFors (if first then full else fused) (257 + i)
-    let (b, u, y) ← timeFors (if first then fused else full) (257 + i)
+    let (a, t, x) ← timeOpening (if first then full else fused) (257 + i)
+    let (b, u, y) ← timeOpening (if first then fused else full) (257 + i)
     unless a == b && a.1.length == N && a.2.length == K * (A + 1) * N do
       throw (IO.userError s!"FORS mismatch at sample {i}")
     if i == 0 then
@@ -313,12 +351,13 @@ private def benchWots : IO Unit := do
 def main (args : List String) : IO Unit := do
   if args == ["--wots"] then return ← benchWots
   if args == ["--randomizer"] then return ← benchRandomizer
+  if args == ["--trees"] then return ← benchTrees
   if args == ["--fors"] then return ← benchFors
   if args == ["--leaves"] then return ← benchLeaves
   let (file, enforce) ← match args with
     | [file] => pure (file, false)
     | [file, "--check"] => pure (file, true)
-    | _ => throw (IO.userError "usage: benchVerify (--wots|--randomizer|--fors|--leaves|CORPUS [--check])")
+    | _ => throw (IO.userError "usage: benchVerify (--wots|--randomizer|--fors|--trees|--leaves|CORPUS [--check])")
   let mut cases := #[]
   for line in ← IO.FS.lines file do
     match parseCase line with
