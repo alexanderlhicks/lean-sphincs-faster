@@ -224,6 +224,14 @@ pairs of rounds, keeping the inlined body small enough for portable builds.
 The [permutation proof](vendor/hashsig-tools/HashSigTools/Proof/Four.lean) and
 [chain proof](Proof/Fast/Wots.lean) show that the results agree with the scalar
 functions in input order.
+
+The [four-chain loop](vendor/hashsig-tools/HashSigTools/Fast/Chain18.lean) takes
+a starting step and a count. It keeps the Keccak states interleaved between
+steps and feeds the first 18 bytes of each digest directly into the next input.
+The generated C can reuse the 800-byte state when it has a single owner.
+The [loop proof](vendor/hashsig-tools/HashSigTools/Proof/Chain18.lean) equates
+the result to four scalar chains for arbitrary templates, inputs, starting steps
+and counts, including zero.
 The proof covers the Lean definitions. Lean's compiler and LLVM generate the
 machine instructions and remain part of the trusted toolchain.
 
@@ -283,14 +291,16 @@ PYTHONPATH=vendor/hashsig-tools/python taskset -c 15 python3 -m hashsig_tools.be
   --runs 7 --keygens 3 --leanvm .lake/libleanvm.so
 ```
 
-In one comparison on CPU 15, `fast-native` took 233 ms for standard key generation
-and 103 ms for signing. The corresponding leanVM medians were 82.3 ms and
-95.1 ms. The public key and all seven signatures matched byte for byte.
+In one comparison on CPU 15, `fast-native` took 196 ms for standard key generation
+and 106 ms for signing. The corresponding leanVM medians were 77.2 ms and
+92.0 ms. The public key and all seven signatures matched byte for byte.
 
-In a separate comparison on CPU 4, we alternated the previous and current
-host builds for 12 rounds. Median standard key generation fell from 374 to
-290 ms. The first message took 247 and 200 ms respectively to sign. Host
-load varied substantially between these measurements and the leanVM runs.
+In a separate comparison on CPU 19 we alternated the build before the new
+chain loop with the current build for 12 rounds after one warm-up per runner.
+Median standard key generation fell from 319 to 246 ms for the host build and
+from 532 to 473 ms for the portable build. In 12 additional rounds with the
+two host builds running concurrently on CPU 5, median process CPU time per
+key fell from 261 to 221 ms. The machine was shared and load varied.
 
 Pass `--runner .lake/build/bin/fast-native` to measure the CPU-specific build.
 Use an available core and the leanVM 0.23.0 library built above. Omit `--leanvm` for Lean
@@ -312,19 +322,20 @@ The phase clocks instrument the same recovery functions as the fast runner. The
 single-block column times the reference algorithm with fast hashes.
 
 We rotated the four builds over eight rounds on a shared machine, four pinned
-to CPU 24 and four to CPU 10. The previous builds already used four-way chains
-and FORS recovery. Each entry is the median across the six valid fixtures after
-taking the median across rounds for each fixture. Times are in microseconds.
-The phase clocks run separately, so their medians need not sum to the total.
+to CPU 26 and four to CPU 18. The previous builds already used four-way Keccak
+but split each batch back into four states between chain steps. Each entry is
+the median across the six valid fixtures after taking the median across rounds
+for each fixture. Times are in microseconds. The phase clocks run separately,
+so their medians need not sum to the total.
 
 | Verifier | Full verification (µs) | FORS (µs) | WOTS (µs) | Hypertree climbs (µs) |
 | --- | ---: | ---: | ---: | ---: |
-| Previous portable | 1139.50 | 275.25 | 695.50 | 51.50 |
-| Current portable | 1061.75 | 266.75 | 625.00 | 56.25 |
-| Previous host CPU | 938.50 | 223.25 | 608.25 | 61.25 |
-| Current host CPU | 820.75 | 183.50 | 483.25 | 57.75 |
+| Previous portable | 1229.50 | 291.75 | 686.75 | 61.75 |
+| Current portable | 1050.75 | 277.25 | 636.25 | 59.75 |
+| Previous host CPU | 825.00 | 187.25 | 474.25 | 55.25 |
+| Current host CPU | 696.25 | 161.25 | 379.75 | 50.25 |
 
-The host build took about 13% less time overall. Load varied and these timings
+The host build took about 16% less time overall. Load varied and these timings
 are indicative. All runs in this comparison passed the unchanged `--check`
 regression budget of three times the measured cost of 829 scalar permutations.
 Use an idle pinned core for this check. Hosted CI runs the proofs, import guards,
