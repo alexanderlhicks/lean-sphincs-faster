@@ -255,7 +255,25 @@ covers arbitrary starting positions and incomplete batches. Key generation
 starts all chains at zero and skips grouping. The verifier reads the 36 WOTS
 digits directly from the first three digest lanes.
 
-During key generation and tree construction for signing, `wotsPkNode` uses a
+[Leaf generation](Fast/LeafBatch.lean) processes eight leaves together for
+key generation and for the WOTS trees built during signing. SPHINCS and XMSS
+share the [eight-way SHAKE and compression code](vendor/hashsig-tools/HashSigTools/Fast/Leaf8.lean)
+and its [proof](vendor/hashsig-tools/HashSigTools/Proof/Leaf8.lean).
+For each SPHINCS leaf, 81 of the 85 rate lanes in five SHAKE blocks supply
+36 chain starts. The endpoints go directly into six compression blocks.
+Neither boundary needs an intermediate list of 64-bit words.
+
+On AVX-512, each leaf runs four batches of eight chains. A pair of leaves
+shares one batch for chains 32–35 of each leaf, using each leaf's own
+address. Other builds run nine batches of four per leaf. The
+[batch proof](Proof/Fast/LeafBatch.lean) checks both schedules, lane selection
+and padding. It proves equality to mapping `wotsPkNode` over any list of
+indices in order. The [signing proof](Proof/Fast/Signing.lean) applies that
+result to both serial and parallel tree construction.
+
+Groups of fewer than eight leaves, SHAKE inputs of 136 bytes or more and
+public seeds of lengths other than 18 bytes use individual leaves.
+For 18-byte public seeds, `wotsPkNode` uses a
 [packed SHAKE256 reader](vendor/hashsig-tools/HashSigTools/Fast/ShakeChains.lean).
 It collects the 17 output lanes of each block and unpacks nine lanes at a time
 into four 18-byte starting values. The AVX-512 build runs four batches of eight
@@ -315,6 +333,27 @@ pairs of rounds separate. The choice is fixed at build time. The native
 binaries on the test host used 256-bit and 512-bit vector rotates and
 ternary logic. Rebuild on each target machine and after source changes.
 
+### WOTS leaf benchmark
+
+```sh
+PYTHONPATH=vendor/hashsig-tools/python python3 -m hashsig_tools.native --bench
+taskset -c 23 .lake/build/bin/benchVerify --leaves
+taskset -c 23 .lake/build/bin/benchVerify-native --leaves
+```
+
+The [benchmark](Runner/Benchmark.lean) alternates individual and batched
+generation and compares all outputs outside the timed sections. It also
+checks counts 0–16 at the upper end of the index range, repeated and
+reordered indices, parallel chunks of nine, SHAKE inputs of 135, 136 and
+137 bytes and a 17-byte public seed. The table shows median microseconds
+for 32 leaves over 100 rounds after one warm-up.
+
+| CPU | Portable individual | Portable batched | Native individual | Native batched |
+| --- | ---: | ---: | ---: | ---: |
+| 20 | 10,957 | 10,772 | 2,657 | 2,186 |
+| 23 | 10,991 | 10,871 | 2,611 | 2,148 |
+| 25 | 10,786 | 10,730 | 2,650 | 2,200 |
+
 ### Key generation and signing benchmark
 
 The benchmark prepares a standard-profile key from a zero seed. The first message
@@ -326,28 +365,32 @@ PYTHONPATH=vendor/hashsig-tools/python taskset -c 25 python3 -m hashsig_tools.be
   --runner .lake/build/bin/fast-native --runs 24 --keygens 9 --leanvm .lake/libleanvm.so
 ```
 
-We alternated the previous four-chain runner and the current runner on
-CPUs 18, 23 and 25 of a shared AVX-512 host. Both versions already used
-packed SHAKE, packed FORS leaves and four-way Merkle parents. Only the
-current native build uses eight WOTS chains per full batch. After a warm-up,
-each runner generated 12 keys and signed 24 messages per CPU. The keys
-and signatures matched byte for byte. Times are pooled wall-clock medians
-in milliseconds. The small differences in signing time varied with load.
+We alternated the previous and current runners on CPUs 20, 23 and 25 of
+a shared AVX-512 host. Both versions already batched WOTS chains within
+each leaf. The current version also batches eight leaves and pairs the
+last four chains across leaves on AVX-512. After a warm-up each runner
+generated 12 keys and signed 24 messages per CPU. All keys and signatures
+matched byte for byte. Times are pooled wall-clock medians in milliseconds.
 
 | Operation | Previous native | Current native | Previous portable | Current portable |
 | --- | ---: | ---: | ---: | ---: |
-| Standard key generation | 119.5 | 100.6 | 338.3 | 345.9 |
-| Signing | 32.4 | 31.7 | 63.4 | 65.9 |
+| Standard key generation | 95.2 | 79.3 | 392.4 | 372.8 |
+| Signing | 31.3 | 30.2 | 72.4 | 74.7 |
+
+Signing rebuilds two 32-leaf WOTS trees. A longer run with 96 messages
+per CPU on CPUs 21, 24 and 28 showed no consistent signing speedup.
+Native medians went from 34.3 to 34.8 ms and portable medians from 67.8
+to 69.1 ms. The two builds produced identical signatures to their predecessors.
 
 In separate comparisons with leanVM 0.23.0, the public key and all 24
 signatures matched byte for byte on both CPUs. The table shows medians
-in milliseconds for three key generations on CPU 14, nine on CPU 25 and
-24 signatures per CPU. These runs took place under different host loads.
+in milliseconds for nine key generations and 24 signatures per CPU.
+Host load varied between runs.
 
-| Operation | Lean native CPU 14 | leanVM CPU 14 | Lean native CPU 25 | leanVM CPU 25 |
+| Operation | Lean native CPU 23 | leanVM CPU 23 | Lean native CPU 25 | leanVM CPU 25 |
 | --- | ---: | ---: | ---: | ---: |
-| Standard key generation | 136.2 | 79.3 | 125.5 | 74.9 |
-| Signing | 30.9 | 102.7 | 31.3 | 84.0 |
+| Standard key generation | 79.0 | 72.5 | 78.9 | 81.9 |
+| Signing | 30.5 | 85.2 | 41.7 | 85.0 |
 
 Omit `--runner` to measure the portable build.
 Use an available core and the leanVM 0.23.0 library built above. Omit `--leanvm` for Lean

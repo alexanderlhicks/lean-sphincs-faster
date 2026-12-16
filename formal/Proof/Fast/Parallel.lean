@@ -21,7 +21,7 @@ decreasing_by simp; omega
 
 theorem parallelMap_eq {α β : Type} (f : α → β) (inputs : List α) (batchSize : Nat) :
     parallelMap f inputs batchSize = inputs.map f := by
-  unfold parallelMap
+  unfold parallelMap parallelChunks
   dsimp only
   rw [List.map_map]
   change ((Spec.chunks inputs batchSize).map (List.map f)).flatten = inputs.map f

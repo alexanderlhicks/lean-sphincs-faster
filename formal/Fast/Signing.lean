@@ -2,7 +2,7 @@ module
 
 public import Fast.Parallel
 public import Fast.Tree
-public import Fast.Wots
+public import Fast.LeafBatch
 
 @[expose] public section
 
@@ -27,9 +27,9 @@ def PreparedKey.toSecretKey (key : PreparedKey) : SecretKey :=
   ⟨key.S, key.P, key.prf, key.root, key.b, key.kept.toList.map Array.toList, key.surrogates⟩
 
 def wotsLevels (P S : Bytes) (layer tree height : Nat) (parallel : Bool) : List (Array Node) :=
-  let derive := wotsPkNode P S layer tree
+  let derive := LeafBatch.generate P S layer tree
   let indices := List.range (2 ^ height)
-  let leaves := if parallel then parallelMap derive indices 4096 else indices.map derive
+  let leaves := if parallel then parallelChunks derive indices 4096 else derive indices
   merkleNodes (treeParentBlock P layer tree) height leaves.toArray
 
 def prepare (seed : Bytes) (height : Nat) : Bytes × PreparedKey := Id.run do

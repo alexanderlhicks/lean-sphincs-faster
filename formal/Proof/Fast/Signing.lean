@@ -3,7 +3,7 @@ module
 public import Fast.Signing
 public import Proof.Fast.Parallel
 public import Proof.Fast.Tree
-public import Proof.Fast.Wots
+public import Proof.Fast.LeafBatch
 
 @[expose] public section
 
@@ -26,7 +26,12 @@ private theorem wotsLevels_eq (P S : Bytes) (layer tree height : Nat) (parallel 
       Gen.merkle (Gen.treeNode hashes P layer tree) height
         ((List.range (2 ^ height)).map fun j ↦ Gen.wotsPk hashes P S layer tree j) := by
   unfold wotsLevels
-  simp only [parallelMap_eq, ite_self]
+  rw [show LeafBatch.generate P S layer tree = List.map (wotsPkNode P S layer tree) from
+    funext (LeafBatch.generate_eq P S layer tree)]
+  have h := parallelMap_eq (wotsPkNode P S layer tree) (List.range (2 ^ height)) 4096
+  unfold parallelMap at h
+  dsimp only
+  rw [h, ite_self]
   rw [merkleNodes_eq _ _ (fun z i l r ↦ treeParent_eq P layer tree z i l r hP)]
   simp only [List.map_map, Function.comp_def, wotsPkNode_eq]
 
