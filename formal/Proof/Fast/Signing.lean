@@ -57,7 +57,9 @@ private theorem forsLevels_eq (P : Bytes) (tree keypair c : Nat) (secrets : List
     (hP : P.length = N) :
     writeLevels (merkleNodes
       (fun z i ↦ parentHash (FastKeccak.singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray)
-        z (forsIndex c z i)) A ((secrets.zipIdx.map fun x ↦ forsLeaf P tree keypair c x.2 x.1).toArray)) =
+        z (forsIndex c z i)) A ((secrets.zipIdx.map fun x ↦
+          forsLeafWith (FastKeccak.singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray)
+            P tree keypair c x.2 x.1).toArray)) =
       Gen.merkle (Gen.forsNode hashes P tree keypair c) A
         (secrets.zipIdx.map fun x ↦ Gen.forsNode hashes P tree keypair c 0 x.2 x.1) := by
   rw [merkleNodes_eq _ _ (fun z i l r ↦ forsParent_eq P tree keypair c z i l r hP)]
@@ -75,7 +77,7 @@ private def referenceForsOpening (P : Bytes) (tree keypair c s : Nat)
   let path := (List.range A).map fun z ↦ (levels.getD z []).getD ((s / 2 ^ z).xor 1) []
   ((levels.getD A []).getD 0 [], secrets.getD s [] ++ path.flatten)
 
-attribute [local irreducible] hashes Gen.forsNode Gen.merkle merkleNodes forsLeaf writeNode in
+attribute [local irreducible] hashes Gen.forsNode Gen.merkle merkleNodes forsLeafWith writeNode in
 private theorem forsSigningOpening_eq (P : Bytes) (tree keypair c s : Nat)
     (secrets : List Bytes) (hP : P.length = N) :
     forsSigningOpening P tree keypair c s

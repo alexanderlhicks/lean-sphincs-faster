@@ -1,0 +1,63 @@
+module
+
+public import Fast.Nodes
+
+@[expose] public section
+
+namespace leanSphincs.Fast
+
+open Spec FastKeccak
+
+/-- The first 18 digest bytes give 36 digits, high nibble first. -/
+def digestDigits (d : Keccak.Digest256) : List Nat :=
+  ((digestBytes d).take N).flatMap fun b ↦ [b.toNat / 16, b.toNat % 16]
+
+def digits (P : Bytes) (layer tree leaf : Nat) (M counter : Bytes) : List Nat :=
+  digestDigits (keccak256Short (P ++ adrs layer tree ENCODING leaf ++ M ++ counter))
+
+/-- The four big-endian counter bytes start at byte 58, in lane seven. -/
+def setCounter (block : Packed) (c : Nat) : Packed :=
+  { block with
+    a07 := block.a07 |||
+      ((c >>> 24).toUInt8.toUInt64 <<< 16) ||| ((c >>> 16).toUInt8.toUInt64 <<< 24) |||
+      ((c >>> 8).toUInt8.toUInt64 <<< 32) ||| (c.toUInt8.toUInt64 <<< 40) ||| 0x1000000000000
+    a16 := 0x8000000000000000 }
+
+/-- Use the general hash when a caller supplies nonstandard input lengths. -/
+def counterTemplate (data : Bytes) : Sum Packed Bytes :=
+  if data.length = 58 then .inl (singleInit data.toArray) else .inr data
+
+def counterDigest (template : Sum Packed Bytes) (c : Nat) : Keccak.Digest256 :=
+  match template with
+  | .inl block => packedDigest (permute (setCounter block c))
+  | .inr data => keccak256Short (data ++ be 4 c)
+
+/-- A failed counter needs only the sum of the 36 nibbles. -/
+def weights : Array Nat := Array.ofFn fun i : Fin 256 ↦ i.val / 16 + i.val % 16
+
+@[inline] def byteWeight (b : UInt8) : Nat :=
+  weights[b.toNat]'(by simpa [weights] using b.toNat_lt)
+
+@[inline] def wordWeight (w : UInt64) : Nat :=
+  byteWeight w.toUInt8 + byteWeight (w >>> 8).toUInt8 +
+  byteWeight (w >>> 16).toUInt8 + byteWeight (w >>> 24).toUInt8 +
+  byteWeight (w >>> 32).toUInt8 + byteWeight (w >>> 40).toUInt8 +
+  byteWeight (w >>> 48).toUInt8 + byteWeight (w >>> 56).toUInt8
+
+def digestWeight (d : Keccak.Digest256) : Nat :=
+  wordWeight d[0] + wordWeight d[1] + byteWeight d[2].toUInt8 +
+    byteWeight (d[2] >>> 8).toUInt8
+
+def counterLoop (template : Sum Packed Bytes) :
+    (attempts counter : Nat) → Option (Nat × List Nat)
+  | 0, _ => none
+  | attempts + 1, counter =>
+    let digest := counterDigest template counter
+    if digestWeight digest = T then some (counter, digestDigits digest)
+    else counterLoop template attempts (counter + 1)
+
+def wotsCounter (P : Bytes) (layer tree leaf : Nat) (M : Bytes) (attempts counter : Nat) :
+    Option (Nat × List Nat) :=
+  counterLoop (counterTemplate (P ++ adrs layer tree ENCODING leaf ++ M)) attempts counter
+
+end leanSphincs.Fast

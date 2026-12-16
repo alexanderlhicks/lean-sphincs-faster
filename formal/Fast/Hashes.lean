@@ -1,6 +1,7 @@
 module
 
 public import Fast.SingleBlock
+public import HashSigTools.Fast.Shake
 public import Scheme.Core.Reference
 
 @[expose] public section
@@ -16,6 +17,6 @@ def digestBytes (digest : Keccak.Digest256) : Spec.Bytes := digest.toList.flatMa
 /-- Keccak's single-block path handles short hashes and falls back to the array sponge. -/
 def hashes : Spec.Hashes Id :=
   ⟨fun x => digestBytes (FastKeccak.keccak256Short x),
-    fun x n => (Id.run (Keccak.shake256With FastKeccak.keccakF1600 x n)).toList⟩
+    fun x n => (FastKeccak.shake256 x n).toList⟩
 
 end leanSphincs.Fast

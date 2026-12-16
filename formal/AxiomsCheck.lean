@@ -3,7 +3,7 @@ import Audit.Migration
 
 /-!
 A check: this file adds no axiom. It fails to build if a headline theorem, or any declaration of any
-module of the library (`Model.…`, `Scheme.…`, `Statements.…`, `Proof.…` and `leanSphincs`), depends on
+module of the library (`Model.…`, `Scheme.…`, `Statements.…`, `Proof.…`, `Audit.…`, `HashSigTools.…` and `leanSphincs`), depends on
 an axiom other than `propext`, `Classical.choice` and `Quot.sound`: for instance the `sorryAx` of
 `sorry` or the `Lean.ofReduceBool` of `native_decide`.
 -/
@@ -63,7 +63,7 @@ run_cmd do
   let mut bad : Array (Name × Name) := #[]
   for h : i in [0:env.header.moduleNames.size] do
     let m := env.header.moduleNames[i]
-    unless m == `leanSphincs || [`Model, `Scheme, `Statements, `Proof, `Fast, `Audit].contains m.getRoot do continue
+    unless m == `leanSphincs || [`Model, `Scheme, `Statements, `Proof, `Fast, `Audit, `HashSigTools].contains m.getRoot do continue
     for name in env.header.moduleData[i]!.constNames do
       for axiomName in ← collectAxioms name do
         unless allowed.contains axiomName do bad := bad.push (name, axiomName)

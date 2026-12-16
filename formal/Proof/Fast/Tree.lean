@@ -25,7 +25,7 @@ private theorem treePrefix_words (P value : Bytes) (layer tree kind keypair z i 
       P ++ adrs layer tree kind keypair z i ++ value := by
   simp [treePrefix, adrs, List.append_assoc]
 
-private theorem withHeight_eq (head : Bytes) (height : Nat) (hh : head.length = 32) :
+theorem withHeight_eq (head : Bytes) (height : Nat) (hh : head.length = 32) :
     withHeight (singleInit head.toArray) height = singleInit (head ++ be 4 height).toArray := by
   have hout (i : Nat) (hi : 32 ≤ i) : head[i]? = none :=
     List.getElem?_eq_none (by simpa only [hh] using hi)
@@ -101,7 +101,7 @@ theorem forsParent_eq (P : Bytes) (tree keypair c z i : Nat) (left right : Node)
 
 theorem forsLeaf_eq (P : Bytes) (tree keypair c s : Nat) (value : Bytes) :
     writeNode (forsLeaf P tree keypair c s value) = Gen.forsNode hashes P tree keypair c 0 s value := by
-  unfold forsLeaf Gen.forsNode
+  unfold forsLeaf forsLeafWith Gen.forsNode
   split
   · rename_i h
     exact leafHash_eq _ _ _ _ _ _ _ _ h.1 h.2

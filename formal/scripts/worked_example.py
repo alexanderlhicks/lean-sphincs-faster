@@ -7,7 +7,8 @@ from pathlib import Path
 import sys
 
 from check_runners import BIN, FORMAL
-from runner_session import RunnerSession
+sys.path.insert(0, str(FORMAL / "vendor/hashsig-tools/python"))
+from hashsig_tools.session import RunnerSession
 
 sys.path.insert(0, str(FORMAL.parent / "evm"))
 from sphincs import A, K, LAYERS, N, SIG, V

@@ -55,11 +55,14 @@ def nodeAt (levels : List (Array Node)) (z i : Nat) : Bytes :=
 def treeParent (P : Bytes) (layer tree : Nat) : Nat → Nat → Node → Node → Node :=
   parentHash (singleInit (treePrefix P layer tree TREE 0).toArray)
 
-def forsLeaf (P : Bytes) (tree keypair c s : Nat) (value : Bytes) : Node :=
+def forsLeafWith (header : Packed) (P : Bytes) (tree keypair c s : Nat) (value : Bytes) : Node :=
   if P.length = N ∧ value.length = N then
-    let header := singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray
     chainStep (withHeight header 0) (readNode value) (forsIndex c 0 s)
   else
     hashNode (P ++ adrs 0 tree FORS_TREE keypair 0 (forsIndex c 0 s) ++ value)
+
+def forsLeaf (P : Bytes) (tree keypair c s : Nat) (value : Bytes) : Node :=
+  let header := singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray
+  forsLeafWith header P tree keypair c s value
 
 end leanSphincs.Fast
