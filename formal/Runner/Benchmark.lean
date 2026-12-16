@@ -187,13 +187,46 @@ private def benchFors : IO Unit := do
   let median := (times.qsort (· < ·))[times.size / 2]!
   IO.println s!"FORS signing ({K} trees): {median.toFloat / 1000000} ms"
 
+private def timeSearch (search : Nat → Fast.Search.Result) (start : Nat) :
+    IO (Fast.Search.Result × Nat) := do
+  let t ← IO.monoNanosNow
+  let result := search start
+  return (result, (← IO.monoNanosNow) - t)
+
+/-- Use the same starting randomizers as standard-profile signing. Alternate
+the old and new searches and compare the entire result outside the timers. -/
+private def benchRandomizer : IO Unit := do
+  let (_, key) := Fast.prepare (List.replicate 32 0) Profile.standard.b
+  let sk := key.seedKey
+  let mut oldTimes := #[]
+  let mut newTimes := #[]
+  let mut attempts := 0
+  for i in [:97] do
+    let m := (if i == 0 then 255 else i - 1).toUInt8 :: (List.range' 1 35).map Nat.toUInt8
+    let o := Id.run (Fast.hashes.keccak256 (sk.prf ++ sk.P ++ FRAME ++ m))
+    let start := Spec.toNat (o.take N)
+    let old := fun r ↦ Id.run (Gen.randomizer Fast.hashes sk m ATTEMPTS r)
+    let fast := Fast.randomizer sk m ATTEMPTS
+    let first := i % 2 == 0
+    let (a, t) ← timeSearch (if first then old else fast) start
+    let (b, u) ← timeSearch (if first then fast else old) start
+    unless a == b do throw (IO.userError s!"randomizer mismatch at sample {i}")
+    let some (R, _, _) := a | throw (IO.userError "randomizer budget exhausted")
+    if i > 0 then
+      attempts := attempts + (Spec.toNat R + 2 ^ (8 * N) - start) % 2 ^ (8 * N) + 1
+      oldTimes := oldTimes.push (if first then t else u)
+      newTimes := newTimes.push (if first then u else t)
+  let us := fun (xs : Array Nat) ↦ (xs.qsort (· < ·))[xs.size / 2]!.toFloat / 1000
+  IO.println s!"Randomizer ({attempts} trials over 96 messages): scalar {us oldTimes} µs, batched {us newTimes} µs"
+
 def main (args : List String) : IO Unit := do
+  if args == ["--randomizer"] then return ← benchRandomizer
   if args == ["--fors"] then return ← benchFors
   if args == ["--leaves"] then return ← benchLeaves
   let (file, enforce) ← match args with
     | [file] => pure (file, false)
     | [file, "--check"] => pure (file, true)
-    | _ => throw (IO.userError "usage: benchVerify --fors or --leaves or benchVerify CORPUS [--check]")
+    | _ => throw (IO.userError "usage: benchVerify --randomizer or --fors or --leaves or benchVerify CORPUS [--check]")
   let mut cases := #[]
   for line in ← IO.FS.lines file do
     match parseCase line with

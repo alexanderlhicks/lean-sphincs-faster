@@ -30,6 +30,7 @@ compiled executable trusts beyond them.
 | key generation | `Fast.prepare`, which keeps tree levels as arrays, hashes Merkle parents four at a time and generates WOTS leaves eight at a time (`Fast.LeafBatch.generate`, with four-way and single-leaf tails): eight-way SHAKE256 and compression across leaves through `FastKeccak.Leaf8`, the first 32 chains of each leaf eight at a time, and the last four chains of two leaves paired into one eight-way batch (`LeafBatch.lastChains`) | `Gen.keygen concreteHashes` | `Fast.prepare_eq`, after `PreparedKey.toSecretKey` | `prepare_eq_reviewed` |
 | signing | `Fast.signPrepared`: the FORS secret streams of eight trees squeezed together and unpacked in place (`Fast.Fors.derive`), only the selected secrets serialized, FORS leaves and Merkle parents hashed eight at a time (`Fors.leaves`, `hashEight`), and each level's address prefix computed once (`ParentLevel`) | `Gen.sign concreteHashes`, with `key.toSecretKey` | `Fast.signPrepared_eq` | `prepared_sign_eq_reviewed` |
 | verification | `Fast.verify`, over views of the signature buffer, with WOTS chains recovered by `FastKeccak.Chain.recover` and FORS openings climbed four at a time | `Gen.verify concreteHashes` | `Fast.verify_with_fast_hashes` | `verify_eq_reviewed` |
+| randomizer search | `Fast.randomizer`: for the standard 132-byte input, eight counters per `Eight.permute8` from one padded template, testing only the top-layer leaf and decoding the full digest for the winning counter; the reference search otherwise and for the final partial batch | `Gen.randomizer concreteHashes` | `Fast.randomizer_eq` | `Implementation.fast_randomizer_eq` |
 | WOTS counter search | `Fast.wotsCounter`, four candidates per batch | `Gen.wotsCounter concreteHashes` | `Fast.wotsCounter_eq` | `Implementation.wotsCounter_eq` |
 
 Each equality holds for every argument. That includes keys, messages and signatures of the
@@ -45,8 +46,9 @@ well-formed input. The proofs use no axiom beyond `propext`, `Classical.choice` 
 
 - `Spec.concreteHashes` becomes `Fast.hashes`, so the readable `Spec.Gen` functions run with the
   fast hashes;
-- `Spec.F1600.keygen`, `sign`, `verify` and `wotsCounter`, which are the reference at
-  Keccak-f[1600], become `Fast.keygen`, `Fast.sign`, `Fast.verify` and `Fast.wotsCounter`;
+- `Spec.F1600.keygen`, `sign`, `verify`, `randomizer` and `wotsCounter`, which are the reference
+  at Keccak-f[1600], become `Fast.keygen`, `Fast.sign`, `Fast.verify`, `Fast.randomizer` and
+  `Fast.wotsCounter`;
 - the shared readable Keccak functions become the packed ones.
 
 `Fast.keygen` and `Fast.sign` wrap the prepared-key functions in the reference's `SecretKey`
@@ -89,6 +91,7 @@ trusts the following:
 | `scripts/check_runners.py` | `Formal` | `ref` and `fast` disagree on a corpus request, or exceed the memory or start-up budget. `--standard-signing` also has `fast` and `fast-native` reproduce the standard-profile signature from `Tests/Spec.lean` |
 | `benchVerify --leaves`, `benchVerify-native --leaves` | `Formal` | eight-leaf WOTS generation differs from leaf-by-leaf `wotsPkNode` |
 | `benchVerify --fors`, `benchVerify-native --fors` | `Formal` | `Fast.forsSign` differs from the reference `Gen.forsSign` on 16 selected indices or on an out-of-range index, or its SHAKE secret streams differ |
+| `benchVerify --randomizer`, `benchVerify-native --randomizer` | `Formal` | `Fast.randomizer` and the reference `Gen.randomizer` return different results for 97 standard-key messages |
 | `scripts/fuzz_sign.py`, `scripts/fuzz_verify.py` | `Formal differential campaign` | fast Lean, the reference runner, `evm/sphincs.py`, leanVM or the Solidity verifier disagree |
 
 ### The CPU-specific build

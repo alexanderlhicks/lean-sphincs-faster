@@ -111,8 +111,10 @@ kernel and compiled bodies the guard checks.
 
 The bounded searches accept a starting value and a maximum number of attempts. Zero attempts
 and an exhausted budget return `null`. The [implementation theorems](Statements/Implementation.lean)
-cover every start and limit, and [the runner fixtures](Tests/SigningSearches.jsonl) cover zero
-attempts, exhaustion after an attempt, and success on the last allowed attempt.
+cover every start and limit. The [runner fixtures](Tests/SigningSearches.jsonl) cover zero
+attempts, exhaustion and success on the last allowed attempt. Randomizer cases also cover
+each winning position in a batch, a carry out of the low 16 bits, wraparound of the
+144-bit randomizer, a short tail and the general hashing path.
 
 The [worked example](WorkedExample.md) follows one public fixture seed through the native
 reference runner. It gives the public key, the signature fields, and the recovered nodes in
@@ -320,6 +322,18 @@ The [WOTS counter search](Fast/Counter.lean) tests four consecutive candidates
 when the budget permits. It uses the scalar search for the final one to three trials.
 The [proof](Proof/Fast/Counter.lean) preserves the earliest successful counter and its digits.
 
+The [randomizer search](Fast/Search.lean) packs the 132-byte input once
+and updates two bytes of lane 2 for each candidate. It permutes eight
+states together and reads the hypertree index from digest bytes 20–23.
+It checks the candidates in order and recomputes the full digest once
+for the first success to obtain all 16 FORS indices. Near a carry it
+advances one candidate at a time and rebuilds the template. The final
+one to seven attempts, full-height keys, nonstandard input lengths and
+starting values outside the 144-bit range use the original search.
+The [proof](Proof/Fast/Search.lean) covers padding, index extraction,
+first success, wraparound and exhaustion. Both the fast runner and
+the signer use this implementation.
+
 `lake build fast` builds the portable executable. To let LLVM use the local CPU's
 vector instructions, run the following from `formal/` with the pinned Lean toolchain.
 
@@ -383,6 +397,31 @@ median times in milliseconds.
 | 24 | 23.5 | 8.0 |
 | 28 | 23.4 | 8.9 |
 
+### Randomizer benchmark
+
+```sh
+PYTHONPATH=vendor/hashsig-tools/python python3 -m hashsig_tools.native --bench
+taskset -c 28 .lake/build/bin/benchVerify --randomizer
+taskset -c 28 .lake/build/bin/benchVerify-native --randomizer
+```
+
+The [benchmark](Runner/Benchmark.lean) uses the standard-profile signing
+inputs below. After a warm-up it alternates the order of the scalar search
+with fast hashes and the batched search. It compares each randomizer,
+hypertree index and FORS index list outside the timers. The 96 messages
+required 25,534 logical attempts through the first success in each search.
+The batched path can evaluate additional candidates in the winning batch.
+
+Median time per search in microseconds on the shared AVX-512 host
+includes the final digest computation and excludes key preparation and
+the starting randomizer calculation.
+
+| CPU | Portable scalar | Portable batched | Native scalar | Native batched |
+| --- | ---: | ---: | ---: | ---: |
+| 19 | 5,487 | 228 | 5,941 | 121 |
+| 28 | 4,970 | 175 | 5,420 | 113 |
+| 31 | 4,820 | 183 | 5,067 | 125 |
+
 ### Key generation and signing benchmark
 
 The benchmark prepares a standard-profile key from a zero seed. The first message
@@ -394,33 +433,28 @@ PYTHONPATH=vendor/hashsig-tools/python taskset -c 25 python3 -m hashsig_tools.be
   --runner .lake/build/bin/fast-native --runs 24 --keygens 9 --leanvm .lake/libleanvm.so
 ```
 
-We alternated the previous and current runners on CPUs 20, 24 and 28 of
-a shared AVX-512 host. Both versions already batched eight WOTS leaves.
-The previous version processed one FORS stream per tree and hashed four
-leaves or parents at a time. After a warm-up each runner generated 12
-keys and signed 96 messages per CPU. All keys and signatures matched byte
-for byte. The table shows pooled wall-clock medians in milliseconds.
+We alternated the previous and current runners on CPUs 19, 28 and 31 of
+a shared AVX-512 host. Both versions already batched WOTS and FORS. The
+previous signer used the scalar randomizer search with fast hashes.
+After a warm-up each runner generated 12 keys and signed 96 messages
+per CPU. All public keys and signatures matched byte for byte. The table
+shows pooled wall-clock medians in milliseconds. The key generation code
+was unchanged and its timings varied with host load.
 
 | Operation | Previous native | Current native | Previous portable | Current portable |
 | --- | ---: | ---: | ---: | ---: |
-| Standard key generation | 83.9 | 84.2 | 369.7 | 353.8 |
-| Signing | 37.2 | 26.6 | 69.5 | 62.8 |
-
-A separate native run timed the stages within signing on the same CPUs
-and messages. The median time in FORS fell from 19.7 to 10.0 ms.
-The randomizer search took 5.4 ms and the three WOTS layers together
-took 8.7 ms in the current build. These stage medians need not sum to
-the median signing time.
+| Standard key generation | 118.1 | 120.5 | 410.7 | 394.3 |
+| Signing | 25.79 | 19.17 | 68.64 | 60.89 |
 
 In separate comparisons with leanVM 0.23.0, the public key and all 24
 signatures matched byte for byte on both CPUs. The table shows medians
 in milliseconds for nine key generations and 24 signatures per CPU.
 Host load varied between runs. Compare implementations within each run.
 
-| Operation | Lean native CPU 17 | leanVM CPU 17 | Lean native CPU 22 | leanVM CPU 22 |
+| Operation | Lean native CPU 22 | leanVM CPU 22 | Lean native CPU 25 | leanVM CPU 25 |
 | --- | ---: | ---: | ---: | ---: |
-| Standard key generation | 76.6 | 66.7 | 70.4 | 66.7 |
-| Signing | 23.1 | 79.8 | 19.6 | 79.6 |
+| Standard key generation | 118.1 | 74.9 | 76.2 | 70.9 |
+| Signing | 20.3 | 83.2 | 21.6 | 81.8 |
 
 Omit `--runner` to measure the portable build.
 Use an available core and the leanVM 0.23.0 library built above. Omit `--leanvm` for Lean

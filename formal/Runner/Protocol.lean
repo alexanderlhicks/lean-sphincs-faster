@@ -12,6 +12,7 @@ structure Operations (Key : Type) where
   verify : Bytes → Bytes → Bytes → Bool
   prepare : Bytes → Nat → Bytes × Key
   sign : Key → Bytes → Option Bytes
+  randomizer : SecretKey → Bytes → Nat → Nat → Option (Bytes × Nat × List Nat)
   wotsCounter : Bytes → Nat → Nat → Nat → Bytes → Nat → Nat → Option (Nat × List Nat)
   verifyTrace : Option (Bytes → Bytes → Bytes → Bool → Json) := none
 
@@ -52,7 +53,7 @@ private def request {Key : Type} (ops : Operations Key) (keys : Array Key) (line
     let limit ← input.getObjValAs? Nat "limit"
     let start ← input.getObjValAs? Nat "start"
     let sk : SecretKey := ⟨[], P, [], root, height, [], []⟩
-    let result := Id.run (Gen.randomizer ops.hashes sk message limit start)
+    let result := ops.randomizer sk message limit start
     let encode := fun (R, index, indices) ↦
       Json.mkObj [("R", toJson (toHex R)), ("index", toJson index), ("indices", toJson indices)]
     pure (toJson (result.map encode), keys)
