@@ -2,6 +2,7 @@ module
 
 public import HashSigTools.Proof.Chains
 public import HashSigTools.Proof.Chain18
+public import HashSigTools.Proof.ShakeChains
 public import Fast.Wots
 public import Proof.Fast.Tree
 public import Proof.Fast.Signature
@@ -102,40 +103,28 @@ theorem recoverNodes_eq (header : Packed) (ds : List Nat) (values : List Node) :
   simp only [Function.comp_def, List.getD_eq_getElem?_getD, List.getElem?_toArray]
   rfl
 
-private theorem readChainValue_take (data : Bytes) :
-    readChainValue data = readChainValue (data.take N) := by
-  simp (disch := decide) [readChainValue, popWord_eq, readWord, byte_list, N,
-    List.getD_eq_getElem?_getD, List.getElem?_drop]
-
-theorem readNodes_eq (n : Nat) (data : Bytes) (h : data.length = n * N) :
-    (readNodes n data).map writeNode = chunks data N := by
-  induction n generalizing data with
-  | zero =>
-    have : data = [] := List.eq_nil_of_length_eq_zero (by simpa using h)
-    subst data
-    simp [readNodes, chunks]
-  | succ n ih =>
-    rw [Nat.succ_mul] at h
-    have hl : (data.take N).length = N := by rw [List.length_take, h]; omega
-    rw [readNodes, List.map_cons, readChainValue_take, readChainValue_eq _ hl,
-      writeNode_readNode _ hl, ih _ (by rw [List.length_drop, h]; omega)]
-    cases data with
-    | nil => simp [N] at h
-    | cons b bs =>
-      conv => rhs; rw [chunks.eq_def]
-      rfl
+private theorem chunks_starts (input : Bytes) :
+    chunks (hashes.shake256 input (V * N)) N =
+      (ShakeChains.starts input (V / 4)).map writeNode := by
+  change chunks (shake256 input (V / 4 * 72)).toList N = _
+  rw [← ShakeChains.starts_eq]
+  generalize ShakeChains.starts input (V / 4) = xs
+  induction xs with
+  | nil => simp [chunks]
+  | cons v vs ih =>
+    rw [List.flatMap_cons, List.map_cons, ← ih]
+    conv => lhs; rw [chunks.eq_def]
+    rfl
 
 theorem wotsPkNode_eq (P S : Bytes) (layer tree leaf : Nat) :
     writeNode (wotsPkNode P S layer tree leaf) = Gen.wotsPk hashes P S layer tree leaf := by
-  let material : Bytes := (hashes.shake256 (P ++ adrs layer tree WOTS_PRF leaf ++ S) (V * N))
-  have hm : material.length = V * N := by simp [material, hashes]
   unfold wotsPkNode Gen.wotsPk
   simp only [Gen.wotsSecrets, Gen.secrets, Bind.bind, Functor.map, Id.run]
   rw [show ∀ {α β : Type} (xs : List α) (f : α → Id β),
     (xs.mapM f : List β) = xs.map f from fun _ _ ↦ List.idRun_mapM]
   split
   · rename_i hp
-    rw [compress_eq, List.flatMap_def, recoverNodes_eq, ← readNodes_eq _ _ hm,
+    rw [compress_eq, List.flatMap_def, ShakeChains.endpoints_eq, chunks_starts,
       List.zipIdx_map, List.map_map, List.map_map]
     congr 1
     apply congrArg List.flatten

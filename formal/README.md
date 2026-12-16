@@ -245,6 +245,15 @@ covers arbitrary starting positions and incomplete batches. Key generation
 starts all chains at zero and skips grouping. The verifier reads the 36 WOTS
 digits directly from the first three digest lanes.
 
+During key generation and tree construction for signing, `wotsPkNode` uses a
+[packed SHAKE256 reader](vendor/hashsig-tools/HashSigTools/Fast/ShakeChains.lean).
+It collects the 17 output lanes of each block and unpacks nine lanes at a time
+into four 18-byte starting values. Each group goes straight into the chain loop.
+This produces 36 starts from five blocks without building a 648-byte list or
+a list of starting nodes. The [proof](vendor/hashsig-tools/HashSigTools/Proof/ShakeChains.lean)
+covers groups spanning blocks and preserves the byte order and chain indices.
+Public seeds of lengths other than 18 bytes use the general byte path.
+
 [Packed compression](Fast/Compression.lean) groups four 18-byte nodes into
 nine little-endian lanes. For WOTS the five header lanes and 81 endpoint lanes
 fill five Keccak rate blocks and one lane of a sixth. For the 16 FORS roots the
@@ -291,16 +300,16 @@ PYTHONPATH=vendor/hashsig-tools/python taskset -c 15 python3 -m hashsig_tools.be
   --runs 7 --keygens 3 --leanvm .lake/libleanvm.so
 ```
 
-In one comparison on CPU 15, `fast-native` took 196 ms for standard key generation
-and 106 ms for signing. The corresponding leanVM medians were 77.2 ms and
-92.0 ms. The public key and all seven signatures matched byte for byte.
+In one comparison on CPU 15, median standard key generation took 153 ms with
+`fast-native` and 76.1 ms with leanVM. Signing took 108 ms and 88.7 ms,
+respectively. The public key and all seven signatures matched byte for byte.
 
-In a separate comparison on CPU 19 we alternated the build before the new
-chain loop with the current build for 12 rounds after one warm-up per runner.
-Median standard key generation fell from 319 to 246 ms for the host build and
-from 532 to 473 ms for the portable build. In 12 additional rounds with the
-two host builds running concurrently on CPU 5, median process CPU time per
-key fell from 261 to 221 ms. The machine was shared and load varied.
+To isolate the packed SHAKE reader, we alternated the previous and current
+builds on CPU 25 for 12 rounds after one warm-up per runner. Median
+standard key generation fell from 192.6 to 140.4 ms for the host build and
+from 520.3 to 472.6 ms for the portable build. In 12 additional rounds with the
+two host builds running concurrently on CPU 14, median process CPU time per
+key fell from 196.6 to 132.8 ms. The machine was shared and load varied.
 
 Pass `--runner .lake/build/bin/fast-native` to measure the CPU-specific build.
 Use an available core and the leanVM 0.23.0 library built above. Omit `--leanvm` for Lean
@@ -320,6 +329,9 @@ The benchmark warms each valid signature, reports the median of 60 full verifica
 times the signature buffer, digest, FORS, WOTS, hypertree climbs, and root comparison separately.
 The phase clocks instrument the same recovery functions as the fast runner. The
 single-block column times the reference algorithm with fast hashes.
+
+The following measurements cover the change to the four-chain loop.
+The later packed SHAKE reader leaves verification unchanged.
 
 We rotated the four builds over eight rounds on a shared machine, four pinned
 to CPU 26 and four to CPU 18. The previous builds already used four-way Keccak
