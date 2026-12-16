@@ -282,8 +282,11 @@ It saves a sibling from each of the first two levels, then uses the
 general Merkle code on the final eight nodes. The prepared top tree
 still retains all its levels for subsequent signatures.
 
-The [leaf source](Fast/LeafSource.lean) packs a short SHAKE input once
-per lower tree and inserts the big-endian leaf index into bytes 28–31.
+The [leaf source](Fast/LeafSource.lean) prepares a padded SHAKE input,
+a chain header and a compression header once per lower tree or
+key-generation chunk. Each template has its own address type. Writing
+the big-endian leaf index at bytes 28–31 preserves the other bytes.
+The batched generator uses the actual indices for each parallel chunk.
 The [input proof](Proof/Fast/LeafSource.lean) and
 [shared tree proof](vendor/hashsig-tools/HashSigTools/Proof/Tree8.lean)
 feed into [`wotsOpening_eq`](Proof/Fast/Signing.lean), which proves that
@@ -401,18 +404,22 @@ taskset -c 23 .lake/build/bin/benchVerify --leaves
 taskset -c 23 .lake/build/bin/benchVerify-native --leaves
 ```
 
-The [benchmark](Runner/Benchmark.lean) alternates individual and batched
-generation and compares all outputs outside the timed sections. It also
-checks counts 0–16 at the upper end of the index range, repeated and
-reordered indices, parallel chunks of nine, SHAKE inputs of 135, 136 and
-137 bytes and a 17-byte public seed. The table shows median microseconds
-for 32 leaves over 100 rounds after one warm-up.
+The [benchmark](Runner/Benchmark.lean) checks all outputs against
+individual generation. The two eight-leaf implementations run in
+alternating order. The prepared version reuses all three address
+templates. Checks include counts 0–16, reordered and repeated indices,
+carries across the four index bytes, parallel chunks of nine, SHAKE
+inputs of 135–137 bytes and a 17-byte public seed. The table shows median
+microseconds for 32 leaves over 100 rounds after a warm-up.
 
-| CPU | Portable individual | Portable batched | Native individual | Native batched |
-| --- | ---: | ---: | ---: | ---: |
-| 20 | 10,957 | 10,772 | 2,657 | 2,186 |
-| 23 | 10,991 | 10,871 | 2,611 | 2,148 |
-| 25 | 10,786 | 10,730 | 2,650 | 2,200 |
+| CPU | Build | Individual | Eight | Prepared eight |
+| --- | --- | ---: | ---: | ---: |
+| 10 | Native | 2,849 | 2,485 | 1,780 |
+| 14 | Native | 3,417 | 3,275 | 2,258 |
+| 31 | Native | 2,815 | 2,395 | 1,798 |
+| 10 | Portable | 14,478 | 14,094 | 12,923 |
+| 14 | Portable | 14,331 | 14,163 | 12,826 |
+| 31 | Portable | 14,660 | 14,017 | 13,832 |
 
 ### Lower WOTS tree benchmark
 
@@ -429,19 +436,23 @@ timers. Separate tests check the packed input at the last eight 32-bit
 indices with 32-, 95-, 96- and 97-byte seeds.
 
 Wall-clock medians in milliseconds over 128 timed trees after a warm-up
-on a shared AVX-512 host follow. The full builder uses the existing
-eight-leaf batches and stores all levels. The fused builder also reuses
-the packed SHAKE input.
+on a shared AVX-512 host follow. The full builder creates each header
+per leaf and stores all levels. The fused builder prepares all three
+templates once and keeps only the requested siblings from the wide levels.
 
-| CPU | Native full | Native fused | Portable full | Portable fused |
-| --- | ---: | ---: | ---: | ---: |
-| 11 | 2.37 | 2.10 | 12.27 | 11.86 |
-| 27 | 3.60 | 3.08 | 12.42 | 11.88 |
-| 30 | 2.47 | 2.35 | 14.79 | 14.34 |
+| CPU | Build | Full | Fused |
+| --- | --- | ---: | ---: |
+| 10 | Native | 2.45 | 1.90 |
+| 14 | Native | 2.47 | 1.89 |
+| 31 | Native | 2.49 | 1.93 |
+| 10 | Portable | 10.76 | 10.23 |
+| 14 | Portable | 10.99 | 10.41 |
+| 31 | Portable | 10.71 | 10.33 |
 
-For the warm-up tree, Lean's heartbeat count fell from 22,312 to
-11,782 native and from 19,717 to 9,187 portable. This counter measures
-allocation events, with no weighting for the size of each object.
+For the warm-up tree, Lean counted 22,376 heartbeats for the full native
+builder and 9,462 for the fused version. The earlier fused native runner
+reused only the PRF input and counted 11,782. Heartbeats count allocation
+events without weighting them by object size.
 
 ### FORS signing benchmark
 
@@ -540,18 +551,24 @@ PYTHONPATH=vendor/hashsig-tools/python taskset -c 25 python3 -m hashsig_tools.be
   --runner .lake/build/bin/fast-native --runs 24 --keygens 9 --leanvm .lake/libleanvm.so
 ```
 
-We alternated the previous and current runners on CPUs 11, 27 and 30 of a
-shared AVX-512 host. Both versions already used fused FORS signing.
-The change here is construction of the two lower WOTS trees. After a
-warm-up each runner signed 96 messages per CPU. All public keys and
-signatures matched byte for byte. The table gives pooled wall-clock
-medians in milliseconds. The final column uses the median of the 288
-individual time reductions for matching messages on the same CPU.
+We alternated the previous and current runners on CPUs 10, 14 and 31 of a
+shared AVX-512 host. Both versions already fused the lower WOTS trees and
+reused their SHAKE inputs. The current signer also reuses the chain and
+compression headers. Key generation now shares all three templates across
+batches. After a warm-up each runner generated 12 standard keys and signed
+96 messages per CPU. Public keys and signatures matched byte for byte.
 
-| Signing build | Previous | Fused WOTS trees | Median paired reduction |
-| --- | ---: | ---: | ---: |
-| Native | 17.29 | 15.98 | 7.18% |
-| Portable | 57.91 | 55.75 | 2.11% |
+Times are pooled wall-clock medians in milliseconds. The last column
+reports the median of the individual reductions for each matching input
+and CPU, over 36 key generations or 288 signatures. The portable signing
+difference was small relative to run-to-run variation.
+
+| Operation | Build | Previous | Current | Median paired reduction |
+| --- | --- | ---: | ---: | ---: |
+| Standard key generation | Native | 84.20 | 62.68 | 24.60% |
+| Signing | Native | 15.89 | 15.54 | 3.97% |
+| Standard key generation | Portable | 361.78 | 347.78 | 6.31% |
+| Signing | Portable | 55.90 | 55.47 | 0.97% |
 
 In the earlier FORS memory check on CPU 12 we alternated seven fresh processes
 per build and version. Each prepared one standard key and signed the first
@@ -563,10 +580,10 @@ signatures matched byte for byte on both CPUs. The table shows medians
 in milliseconds for nine key generations and 24 signatures per CPU.
 Host load varied between runs. Compare implementations within each run.
 
-| Operation | Lean native CPU 24 | leanVM CPU 24 | Lean native CPU 7 | leanVM CPU 7 |
+| Operation | Lean native CPU 7 | leanVM CPU 7 | Lean native CPU 25 | leanVM CPU 25 |
 | --- | ---: | ---: | ---: | ---: |
-| Standard key generation | 92.1 | 80.9 | 94.1 | 88.4 |
-| Signing | 16.7 | 92.2 | 16.6 | 93.0 |
+| Standard key generation | 60.2 | 70.3 | 56.3 | 78.0 |
+| Signing | 13.9 | 83.3 | 15.7 | 83.8 |
 
 Omit `--runner` to measure the portable build.
 Use an available core and the leanVM 0.23.0 library built above. Omit `--leanvm` for Lean

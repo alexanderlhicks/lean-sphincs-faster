@@ -28,7 +28,8 @@ private theorem wotsLevels_eq (P S : Bytes) (layer tree height : Nat) (parallel 
       Gen.merkle (Gen.treeNode hashes P layer tree) height
         ((List.range (2 ^ height)).map fun j ↦ Gen.wotsPk hashes P S layer tree j) := by
   unfold wotsLevels
-  rw [show LeafBatch.generate P S layer tree = List.map (wotsPkNode P S layer tree) from
+  rw [funext (LeafBatch.generateTree_eq P S layer tree),
+    show LeafBatch.generate P S layer tree = List.map (wotsPkNode P S layer tree) from
     funext (LeafBatch.generate_eq P S layer tree)]
   have h := parallelMap_eq (wotsPkNode P S layer tree) (List.range (2 ^ height)) 4096
   unfold parallelMap at h
@@ -222,10 +223,10 @@ theorem wotsOpening_eq (P S : Bytes) (layer tree leaf : Nat) :
       (nodeAt levels 5 0,
         ((List.range 5).map fun z ↦ nodeAt levels z ((leaf / 2 ^ z).xor 1)).flatten) := by
   change _ = Fors.opening (treeParentLevel P layer tree) (fun z ↦ (leaf / 2 ^ z).xor 1) 5
-    (LeafBatch.generate P S layer tree (List.range (2 ^ 5))).toArray
+    (LeafBatch.generateTree P S layer tree (List.range (2 ^ 5))).toArray
   unfold wotsOpening
   rw [Tree8.build_eq, LeafBatch.treeSource_eq, Tree8.read_leaves _ (wotsPkNode P S layer tree)
-    (fun i ↦ LeafBatch.run8_eq P S layer tree (Tree8.indices i)), LeafBatch.generate_eq,
+    (fun i ↦ LeafBatch.run8_eq P S layer tree (Tree8.indices i)), LeafBatch.generateTree_eq, LeafBatch.generate_eq,
     List.range_eq_range']
   exact opening_model _ _ _
 

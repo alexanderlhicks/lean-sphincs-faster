@@ -24,7 +24,7 @@ private theorem lastChains_eq (t u : Nat → Packed) (a b : Four Node) :
 
 private theorem fourBlocks_eq (P : Bytes) (layer tree : Nat) (xs : Four Nat) (ss : Four (Blocks 4)) :
     fourBlocks P layer tree xs ss = xs.zipWith (individual P layer tree) ss := by
-  simp only [fourBlocks, pairBlocks, lastChains_eq]
+  simp only [fourBlocks, fourBlocksWith, pairBlocksWith, lastChains_eq]
   rfl
 
 set_option maxRecDepth 8192 in

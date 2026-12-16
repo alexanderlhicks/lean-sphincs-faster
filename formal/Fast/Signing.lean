@@ -28,7 +28,7 @@ def PreparedKey.toSecretKey (key : PreparedKey) : SecretKey :=
   ⟨key.S, key.P, key.prf, key.root, key.b, key.kept.toList.map Array.toList, key.surrogates⟩
 
 def wotsLevels (P S : Bytes) (layer tree height : Nat) (parallel : Bool) : List (Array Node) :=
-  let derive := LeafBatch.generate P S layer tree
+  let derive := LeafBatch.generateTree P S layer tree
   let indices := List.range (2 ^ height)
   let leaves := if parallel then parallelChunks derive indices 4096 else derive indices
   merkleNodes (treeParentLevel P layer tree) height leaves.toArray

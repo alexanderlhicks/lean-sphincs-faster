@@ -126,7 +126,7 @@ private def benchLeaves : IO Unit := do
       throw (IO.userError "WOTS leaf mismatch")
   let checkPaths := fun p s layer tree (indices : List Nat) ↦ do
     let expected := indices.map (Fast.wotsPkNode p s layer tree)
-    let generate := Fast.LeafBatch.generate p s layer tree
+    let generate := Fast.LeafBatch.generateTree p s layer tree
     check expected (generate indices)
     check expected (Fast.parallelChunks generate indices 9)
   for n in [:17] do
@@ -135,21 +135,27 @@ private def benchLeaves : IO Unit := do
     checkPaths P (List.replicate size 1) 1 257 (List.range' 3 13)
   checkPaths (P.drop 1) S 0 65537 (List.range 8)
   checkPaths P S 0 65537 [31, 1, 0, 7, 7, 4, 17, 15, 5]
+  checkPaths P S 1 (2 ^ 32 - 1) [0, 255, 256, 65535, 65536, 16777215, 16777216, 2 ^ 32 - 1]
   let single := List.map (Fast.wotsPkNode P S 2 0)
   let batch := Fast.LeafBatch.generate P S 2 0
+  let prepared := Fast.LeafBatch.generateTree P S 2 0
   let mut singles := #[]
   let mut batches := #[]
+  let mut packed := #[]
   for i in [:101] do
     let indices := List.range' (i * 32) 32
     let first := i % 2 == 0
-    let (a, t) ← timeLeaves (if first then single else batch) indices
-    let (b, u) ← timeLeaves (if first then batch else single) indices
-    check a b
+    let (ref, v) ← timeLeaves single indices
+    let (a, t) ← timeLeaves (if first then batch else prepared) indices
+    let (b, u) ← timeLeaves (if first then prepared else batch) indices
+    check ref a
+    check ref b
     if i > 0 then
-      singles := singles.push (if first then t else u)
-      batches := batches.push (if first then u else t)
+      singles := singles.push v
+      batches := batches.push (if first then t else u)
+      packed := packed.push (if first then u else t)
   let us := fun (xs : Array Nat) ↦ (xs.qsort (· < ·))[xs.size / 2]!.toFloat / 1000
-  IO.println s!"32 WOTS leaves: individual {us singles} µs, eight {us batches} µs"
+  IO.println s!"32 WOTS leaves: individual {us singles} µs, eight {us batches} µs, prepared {us packed} µs"
 
 /-- Compare every unpacked secret with the continuous lane reader. Include
 partial batches and mixed input lengths across the SHAKE rate boundary. -/
@@ -222,7 +228,8 @@ private def benchTrees : IO Unit := do
     let leaf := i / 2 % 32
     let layer := i % 2
     let full := fun j ↦
-      let levels := wotsLevels P S layer tree 5 false
+      let leaves := LeafBatch.generate P S layer tree (List.range 32)
+      let levels := merkleNodes (treeParentLevel P layer tree) 5 leaves.toArray
       let path := (List.range 5).map fun z ↦ nodeAt levels z ((j / 2 ^ z).xor 1)
       (nodeAt levels 5 0, path.flatten)
     let fused := wotsOpening P S layer tree
