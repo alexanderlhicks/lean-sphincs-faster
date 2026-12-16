@@ -30,8 +30,10 @@ jobs:
       - name: Replay the CPU-specific build
         working-directory: formal
         run: |
-          PYTHONPATH=vendor/hashsig-tools/python python3 -m hashsig_tools.native
+          PYTHONPATH=vendor/hashsig-tools/python python3 -m hashsig_tools.native --bench
           PYTHONPATH=vendor/hashsig-tools/python python3 -m hashsig_tools.linkcheck ref fast fast-native
+          .lake/build/bin/benchVerify --leaves
+          .lake/build/bin/benchVerify-native --leaves
           python3 scripts/check_runners.py --runner fast-native --fast-only --corpus Tests/RunnerCorpus.jsonl --standard-signing
           python3 scripts/check_runners.py --runner fast-native --fast-only --corpus Tests/SigningSearches.jsonl
       - uses: actions/setup-python@v5

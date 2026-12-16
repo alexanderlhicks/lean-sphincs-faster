@@ -27,7 +27,7 @@ compiled executable trusts beyond them.
 | Runner operation | Fast function | Reference | Equality | Against the reviewed spec |
 | --- | --- | --- | --- | --- |
 | hashes | `Fast.hashes` | `Spec.concreteHashes` | `Implementation.runner_hashes_eq` | `keccak256_eq_reviewed`, `shake256_eq_reviewed` |
-| key generation | `Fast.prepare`, which keeps tree levels as arrays, hashes Merkle parents four at a time and feeds SHAKE256 output lanes straight into WOTS chains advanced eight or four at a time (`FastKeccak.Chain8.endpoints`) | `Gen.keygen concreteHashes` | `Fast.prepare_eq`, after `PreparedKey.toSecretKey` | `prepare_eq_reviewed` |
+| key generation | `Fast.prepare`, which keeps tree levels as arrays, hashes Merkle parents four at a time and generates WOTS leaves eight at a time (`Fast.LeafBatch.generate`, with four-way and single-leaf tails): eight-way SHAKE256 and compression across leaves through `FastKeccak.Leaf8`, the first 32 chains of each leaf eight at a time, and the last four chains of two leaves paired into one eight-way batch (`LeafBatch.lastChains`) | `Gen.keygen concreteHashes` | `Fast.prepare_eq`, after `PreparedKey.toSecretKey` | `prepare_eq_reviewed` |
 | signing | `Fast.signPrepared`: FORS leaves hashed four at a time straight from SHAKE256 output lanes, with only the selected secrets serialized, and Merkle parents hashed four at a time | `Gen.sign concreteHashes`, with `key.toSecretKey` | `Fast.signPrepared_eq` | `prepared_sign_eq_reviewed` |
 | verification | `Fast.verify`, over views of the signature buffer, with WOTS chains recovered by `FastKeccak.Chain.recover` and FORS openings climbed four at a time | `Gen.verify concreteHashes` | `Fast.verify_with_fast_hashes` | `verify_eq_reviewed` |
 | WOTS counter search | `Fast.wotsCounter`, four candidates per batch | `Gen.wotsCounter concreteHashes` | `Fast.wotsCounter_eq` | `Implementation.wotsCounter_eq` |
@@ -87,6 +87,7 @@ trusts the following:
 | `Tests/*RunnerCalls.lean`, `Tests/Csimp.lean` | `Formal` (`lake build`) | a runner's compiled code reaches the other runner's permutation, or a substitution does not take effect |
 | `python3 -m hashsig_tools.linkcheck ref fast fast-native` | `Formal` | an executable contains a symbol defined by an archive outside the Lean toolchain. Lake links every dependency's `extern_lib` |
 | `scripts/check_runners.py` | `Formal` | `ref` and `fast` disagree on a corpus request, or exceed the memory or start-up budget. `--standard-signing` also has `fast` and `fast-native` reproduce the standard-profile signature from `Tests/Spec.lean` |
+| `benchVerify --leaves`, `benchVerify-native --leaves` | `Formal` | eight-leaf WOTS generation differs from leaf-by-leaf `wotsPkNode` |
 | `scripts/fuzz_sign.py`, `scripts/fuzz_verify.py` | `Formal differential campaign` | fast Lean, the reference runner, `evm/sphincs.py`, leanVM or the Solidity verifier disagree |
 
 ### The CPU-specific build
@@ -95,9 +96,11 @@ trusts the following:
 for the four-way and eight-way Keccak kernels with `-march=native` and LLVM's SLP vectorizer forced
 on. Key generation, signing, the searches and verification use these kernels. On a host with AVX-512 it also re-elaborates `HashSigTools.Fast.Chain8` with
 `hashsig.eightChains=true`, so WOTS chains are advanced eight at a time instead of four. That is the
-one Lean definition in which `fast-native` can differ from `fast`. The proofs are checked with the
-switch `false`. They cover both values because the switch is `opaque` and `Chain8.batch8_eq` is
-proved by cases on it. The script prints which schedule it chose, and the
+one Lean definition in which `fast-native` can differ from `fast`. `Chain8.batch8` reads it, and so
+does `Fast.LeafBatch.lastChains`, through the exported global that `Chain8`'s object defines and
+initializes; the native build replaces that object, so both readers see `true`. The proofs are
+checked with the switch `false`. They cover both values because the switch is `opaque`, and
+`Chain8.batch8_eq` and `LeafBatch.lastChains_eq` are proved by cases on it. The script prints which schedule it chose, and the
 [shared README](../vendor/hashsig-tools/HashSigTools/Fast/README.md#the-cpu-specific-build) gives
 the details. The vector instructions are LLVM's. CI replays both corpora through it.
 `scripts/fuzz_sign.py --fast-runner fast-native` and `scripts/fuzz_verify.py --fast-runner

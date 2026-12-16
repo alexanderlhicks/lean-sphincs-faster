@@ -1,5 +1,6 @@
 import Runner.Protocol
 import Fast.Verify
+import Fast.Signing
 
 open Lean leanSphincs leanSphincs.Spec leanSphincs.Fast FastKeccak
 
@@ -109,11 +110,53 @@ private def median (current : IO.Ref Case) (verify : Spec.Bytes → Spec.Bytes �
     if i ≥ 4 then times := times.push (stop - start)
   return (times.qsort (· < ·))[samples / 2]?.getD 0
 
+private def timeLeaves (derive : List Nat → List Fast.Node) (indices : List Nat) :
+    IO (List Fast.Node × Nat) := do
+  let start ← IO.monoNanosNow
+  let leaves := derive indices
+  return (leaves, (← IO.monoNanosNow) - start)
+
+/-- Compare whole ordered lists, including irregular chunk boundaries,
+partial batches and SHAKE inputs just below, at and above the rate. -/
+private def benchLeaves : IO Unit := do
+  let P := (List.range N).map Nat.toUInt8
+  let S := (List.range 32).map Nat.toUInt8
+  let check := fun (xs ys : List Fast.Node) ↦ do
+    unless xs.map Fast.writeNode == ys.map Fast.writeNode do
+      throw (IO.userError "WOTS leaf mismatch")
+  let checkPaths := fun p s layer tree (indices : List Nat) ↦ do
+    let expected := indices.map (Fast.wotsPkNode p s layer tree)
+    let generate := Fast.LeafBatch.generate p s layer tree
+    check expected (generate indices)
+    check expected (Fast.parallelChunks generate indices 9)
+  for n in [:17] do
+    checkPaths P S 2 0 (List.range' (2 ^ 18 - n) n)
+  for size in [95, 96, 97] do
+    checkPaths P (List.replicate size 1) 1 257 (List.range' 3 13)
+  checkPaths (P.drop 1) S 0 65537 (List.range 8)
+  checkPaths P S 0 65537 [31, 1, 0, 7, 7, 4, 17, 15, 5]
+  let single := List.map (Fast.wotsPkNode P S 2 0)
+  let batch := Fast.LeafBatch.generate P S 2 0
+  let mut singles := #[]
+  let mut batches := #[]
+  for i in [:101] do
+    let indices := List.range' (i * 32) 32
+    let first := i % 2 == 0
+    let (a, t) ← timeLeaves (if first then single else batch) indices
+    let (b, u) ← timeLeaves (if first then batch else single) indices
+    check a b
+    if i > 0 then
+      singles := singles.push (if first then t else u)
+      batches := batches.push (if first then u else t)
+  let us := fun (xs : Array Nat) ↦ (xs.qsort (· < ·))[xs.size / 2]!.toFloat / 1000
+  IO.println s!"32 WOTS leaves: individual {us singles} µs, eight {us batches} µs"
+
 def main (args : List String) : IO Unit := do
+  if args == ["--leaves"] then return ← benchLeaves
   let (file, enforce) ← match args with
     | [file] => pure (file, false)
     | [file, "--check"] => pure (file, true)
-    | _ => throw (IO.userError "usage: benchVerify CORPUS [--check]")
+    | _ => throw (IO.userError "usage: benchVerify --leaves or benchVerify CORPUS [--check]")
   let mut cases := #[]
   for line in ← IO.FS.lines file do
     match parseCase line with
