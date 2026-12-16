@@ -352,10 +352,22 @@ share a permutation, with up to three final parents hashed individually.
 The [tree proof](Proof/Fast/Tree.lean) shows that every level matches the reference,
 so the authentication paths and roots agree.
 
-[The FORS verifier](Fast/ViewVerify.lean) processes the 16 openings in groups of
-four. It batches both the leaf hashes and the ten rounds of parent hashes.
-The [proof](Proof/Fast/ViewVerify.lean) relates these paths to independent scalar
-climbs, including the fallback for paths of unequal length.
+[The FORS verifier](Fast/ViewVerify.lean) processes the 16 openings in two
+batches of eight. Each leaf hash and each of the ten parent levels uses
+one eight-way permutation per batch on AVX-512 or two four-way permutations
+elsewhere. The paths share the height, tree stride and sibling offset at
+each level. Reading siblings directly at that offset avoids building lists
+of spans and indices. The [proof](Proof/Fast/ViewVerify.lean) uses the
+verified signature length to show that each opening contains one leaf
+and exactly ten siblings, then relates the batched traversal to independent
+scalar climbs. A partial batch runs scalar climbs in input order.
+
+The [node reader](Fast/Signature.lean) checks that all 18 bytes fit the span
+and that their offsets fit a machine word. It then uses `ByteArray.uget`
+with a [proof](Proof/Fast/Signature.lean) that the address arithmetic
+cannot wrap and every read is in bounds. Other spans use natural-number
+offsets and zero padding. The result agrees with the list reader for every
+span, including a short view into a longer buffer.
 
 The [WOTS counter search](Fast/Counter.lean) tests eight consecutive candidates
 on AVX-512 for the standard 58-byte prefix. It sums the 36 nibbles in a
@@ -646,7 +658,7 @@ times the signature buffer, digest, FORS, WOTS, hypertree climbs, and root compa
 The phase clocks instrument the same recovery functions as the fast runner. The
 single-block column times the reference algorithm with fast hashes.
 
-To compare both schedules directly, run the following after building both binaries.
+To compare both WOTS schedules directly, run the following after building both binaries.
 
 ```sh
 taskset -c 11 .lake/build/bin/benchVerify --recovery
@@ -661,27 +673,47 @@ time on four pinned cores in the AVX-512 build. Four-way recovery won on
 all four cores in the portable build. CI runs both checks without a timing
 threshold.
 
-For full verification we rotated the previous native build, the new native
-build and leanVM 0.23.0 over six rounds on each of CPUs 4, 16, 22 and 25
-on a shared AVX-512 host. Each row gives the median of 144 measurements
-across the six valid signatures in `Tests/RunnerCorpus.jsonl`. Each full
+In an earlier native comparison, changing WOTS recovery from four to
+eight lanes reduced the three-layer WOTS median from 327.5 to 222.0 µs
+and the full verification median from 595.0 to 521.5 µs. The paired
+reductions were 32.4% and 14.1% respectively.
+
+#### FORS traversal and node reads
+
+The following comparison keeps the WOTS schedule fixed within each build.
+The previous verifier built lists of sibling spans and climbed four FORS
+paths at a time. The current verifier reads siblings by offset, walks eight
+paths together and checks bounds once per node.
+
+| Verifier | Full verification (µs) | FORS (µs) | Paired reduction in full time | Paired reduction in FORS time |
+| --- | ---: | ---: | ---: | ---: |
+| Previous native | 530.5 | 155.0 | — | — |
+| Current native | 424.0 | 63.0 | 19.9% | 58.5% |
+| leanVM 0.23.0 | 578.2 | — | — | — |
+| Previous portable | 888.0 | 232.5 | — | — |
+| Current portable | 796.0 | 148.0 | 11.0% | 35.9% |
+
+We rotated the two native builds and leanVM over six rounds on each of
+CPUs 4, 16, 22 and 25 on a shared AVX-512 host. The two portable builds
+alternated over three rounds per CPU in a separate run. Times are medians
+across the six valid signatures in `Tests/RunnerCorpus.jsonl`, giving 144
+measurements per native build and 72 per portable build. Each full
 measurement used four warmups and 60 timed calls. Lean phase measurements
-used six warmups and 50 timed calls in a separate pass. We called leanVM's
-`lpq_sphincs_verify` through Python `ctypes` with the same input bytes.
-Neither full timing includes JSON or process startup.
+used six warmups and 50 timed calls in a separate pass. Percentages are
+medians of reductions paired by CPU, round and signature.
 
-| Verifier | Full verification (µs) | WOTS across three layers (µs) |
-| --- | ---: | ---: |
-| Lean native, four-way recovery | 595.0 | 327.5 |
-| Lean native, eight-way recovery | 521.5 | 222.0 |
-| leanVM 0.23.0 | 566.9 | — |
+The leanVM measurement called `lpq_sphincs_verify` through Python `ctypes`
+with the same input bytes. Full timings exclude JSON and process startup.
+Native Lean took 27.0% less time than leanVM in the median paired comparison.
+Load varied and the call boundaries differ, so treat this as a result for
+this host and corpus. All Lean builds passed the unchanged `--check` budget
+of three times the measured cost of 829 scalar permutations. Use an idle
+pinned core for this check.
 
-Pairing by CPU, round and signature, the median reduction in Lean time
-was 14.1% overall and 32.4% for WOTS. A separate two-build run gave 11.5%
-and 30.9% respectively. Load varied and the call boundaries differ, so
-the small gap to leanVM is indicative. Both Lean builds passed the unchanged
-`--check` budget of three times the measured cost of 829 scalar permutations.
-Use an idle pinned core for this check.
+The `--fors` checks in both builds also test the verifier. They compare
+the node reader with the list reader for 18 starting offsets and lengths
+0–19, check recovery of 0–16 openings against scalar climbs, and recover
+the root of each of 41 signed FORS samples outside the signing timers.
 
 ### Automated key generation
 

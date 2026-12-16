@@ -29,41 +29,48 @@ abbrev Opening := (Nat × Span) × Nat
 def forsLeafBlock (header : Packed) (x : Opening) : Packed :=
   chainBlock (withHeight header 0) (forsIndex x.2 0 x.1.1) (x.1.2.take N).node
 
-def forsParentBlock (header : Packed) (x : Opening) (node : Node) (entry : Span × Nat) : Packed :=
-  let (sibling, z) := entry
+/-- All openings share the level address, stride between trees, and offset
+of the next sibling within the signature. -/
+def forsParentBlock (template : Packed) (offset stride divisor parentDivisor : Nat)
+    (x : Opening) (node : Node) : Packed :=
+  let sibling := ((x.1.2.drop offset).take N).node
   let s := x.1.1
-  let index := forsIndex x.2 (z + 1) (s / 2 ^ (z + 1))
-  let t := withHeight header (z + 1)
-  if s / 2 ^ z % 2 = 0 then parentBlock t index node sibling.node
-  else parentBlock t index sibling.node node
+  let index := x.2 * stride + s / parentDivisor
+  if s / divisor % 2 = 0 then parentBlock template index node sibling
+  else parentBlock template index sibling node
 
-def forsClimb (header : Packed) (x : Opening) (node : Node) (path : List (Span × Nat)) : Node :=
-  path.foldl (fun v entry ↦ digestNode (permute (forsParentBlock header x v entry))) node
+@[inline] def forsLevel (header : Packed) (z : Nat) : Opening → Node → Packed :=
+  let h := z + 1
+  forsParentBlock (withHeight header h) (h * N) (2 ^ (A - h)) (2 ^ z) (2 ^ h)
 
-/-- All valid FORS openings have the same height. On uneven paths, finish the
-remaining steps independently, including any final partial path. -/
-def forsClimb4 (header : Packed) (xs : Four Opening) (nodes : Four Node) :
-    List (Span × Nat) → List (Span × Nat) → List (Span × Nat) → List (Span × Nat) → Four Node
-  | a :: as, b :: bs, c :: cs, d :: ds =>
-    let blocks : Four Packed := ⟨forsParentBlock header xs.a nodes.a a, forsParentBlock header xs.b nodes.b b,
-      forsParentBlock header xs.c nodes.c c, forsParentBlock header xs.d nodes.d d⟩
-    forsClimb4 header xs ((permute4 blocks).map digestNode) as bs cs ds
-  | as, bs, cs, ds =>
-    ⟨forsClimb header xs.a nodes.a as, forsClimb header xs.b nodes.b bs,
-     forsClimb header xs.c nodes.c cs, forsClimb header xs.d nodes.d ds⟩
+def forsClimb (header : Packed) (x : Opening) : Nat → Nat → Node → Node
+  | _, 0, node => node
+  | z, n + 1, node =>
+    forsClimb header x (z + 1) n (digestNode (permute (forsLevel header z x node)))
+
+/-- Step through equally sized FORS paths without constructing lists of
+sibling spans or height indices. The leaf occupies the first N bytes. -/
+def forsClimb8 (header : Packed) (xs : Eight Opening) : Nat → Nat → Eight Node → Eight Node
+  | _, 0, nodes => nodes
+  | z, n + 1, nodes =>
+    forsClimb8 header xs (z + 1) n (hashEight (xs.zipWith (forsLevel header z) nodes))
 
 def openingRoot (header : Packed) (x : Opening) : Node :=
-  forsClimb header x (digestNode (permute (forsLeafBlock header x))) ((x.1.2.drop N).chunks N).zipIdx
+  forsClimb header x 0 A (digestNode (permute (forsLeafBlock header x)))
 
-def openingRoots4 (header : Packed) (xs : Four Opening) : Four Node :=
-  let leaves := (permute4 (xs.map (forsLeafBlock header))).map digestNode
-  let paths := xs.map fun x ↦ ((x.1.2.drop N).chunks N).zipIdx
-  forsClimb4 header xs leaves paths.a paths.b paths.c paths.d
+def openingRoots8 (header : Packed) (xs : Eight Opening) : Eight Node :=
+  forsClimb8 header xs 0 A (hashEight (xs.map (forsLeafBlock header)))
+
+def openingRoots (header : Packed) : List Opening → List Node
+  | a :: b :: c :: d :: e :: f :: g :: h :: rest =>
+    let ys := openingRoots8 header ⟨⟨a, b, c, d⟩, ⟨e, f, g, h⟩⟩
+    Chain8.prepend ys.lo (Chain8.prepend ys.hi (openingRoots header rest))
+  | rest => rest.map (openingRoot header)
 
 def forsRoot (P : Bytes) (tree keypair : Nat) (indices : List Nat) (sig : Span) : Node :=
   let header := singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray
   let openings := (indices.zip (sig.chunks ((A + 1) * N))).zipIdx
-  let roots := mapInFours (openingRoot header) (openingRoots4 header) openings
+  let roots := openingRoots header openings
   compress P (adrs 0 tree FORS_ROOTS keypair) roots
 
 def layerRoot (P : Bytes) (index layer : Nat) (message : Node) (sig : Span) : Option Node := do
