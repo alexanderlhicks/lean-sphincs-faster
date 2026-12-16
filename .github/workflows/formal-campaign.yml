@@ -17,7 +17,7 @@ on:
       - ".github/workflows/formal-campaign.yml"
       - "formal/scripts/fuzz_sign.py"
       - "formal/scripts/fuzz_verify.py"
-      - "formal/scripts/runner_session.py"
+      - "formal/vendor/hashsig-tools/python/**"
 
 permissions:
   contents: read

@@ -48,7 +48,8 @@ in the build, so a later edit to the reference that changes what it computes fai
    agree with the specification on every input, and the specification only makes forward queries to the
    permutation.
 2. The executable trust boundary. The theorems are about Lean definitions. The runners execute their
-   compiled code, so they also trust Lean's compiler and runtime. `Runner/ImportPolicy.lean` and the two
+   compiled code, so they also trust Lean's compiler and runtime. The shared import policy
+   (`vendor/hashsig-tools/HashSigTools/Runner/ImportPolicy.lean`) and the two
    import checks ensure that neither runner links an `@[extern]` or `@[implemented_by]` override, and that
    the reference runner links no `@[csimp]` substitution.
 3. `Audit/Pin28e21de/` against `28e21de` (`scripts/check_audit_copy.py`, or `git diff` after undoing the

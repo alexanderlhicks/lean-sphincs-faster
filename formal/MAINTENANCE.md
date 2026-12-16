@@ -5,7 +5,7 @@
 | Check | Where it runs | It fails when |
 | --- | --- | --- |
 | `lake build` | `Formal` workflow, every push and pull request | a proof breaks; `StatementsCheck.lean` finds a headline statement, an implementation or audit equality, a parameter, a domain string or an encoder that is not the pinned one; `AxiomsCheck.lean` finds an axiom beyond `propext`, `Classical.choice` and `Quot.sound`; a `Tests/` known answer differs |
-| `scripts/CheckReferenceImports.lean`, `scripts/CheckFastImports.lean` | `Formal` | a runner imports a module outside its allowed graph, links an `@[extern]` or `@[implemented_by]` override (other than Lean's generated constructor index), or the reference runner links a `@[csimp]` substitution |
+| `scripts/CheckReferenceImports.lean`, `scripts/CheckFastImports.lean`, using the policy in `vendor/hashsig-tools/HashSigTools/Runner/ImportPolicy.lean` | `Formal` | a runner imports a module outside its allowed graph, links an `@[extern]` or `@[implemented_by]` override (other than Lean's generated constructor index), or the reference runner links a `@[csimp]` substitution |
 | `scripts/check_audit_copy.py` | `Formal` | `Audit/Pin28e21de/` is no longer the audited text |
 | `scripts/check_runners.py` on `Tests/RunnerCorpus.jsonl` and `Tests/SigningSearches.jsonl` | `Formal` | either native runner gives a different answer, uses over 128 MiB, or takes over 1 s to start |
 | `scripts/fuzz_sign.py`, `scripts/fuzz_verify.py` | `Formal differential campaign`: nightly with the date as seed, by hand with any seed, and a short run on pull requests that change the campaign | fast Lean, the reference runner, `evm/sphincs.py` and leanVM bindings 0.23.0 disagree on a public key, a signature, a refusal or a verdict; or a verifier exit goes unreached |
@@ -46,10 +46,23 @@ own `Profile` if it is a pruning variant. Then add value pins in `StatementsChec
 an independent implementation in `Tests/`, and campaign coverage. Without a new audit, the security
 theorems do not cover it, and the README must say so.
 
-**Keep the sibling repository in step.** `lean-xmss-faster` carries the same packed Keccak-f and its
-proof, sponge, single-block and node code, import policy and runner session.
-`python3 scripts/compare_shared.py <path to the other repository's formal/>` lists the shared files that
-differ. A fix to one copy belongs in both.
+**Change shared code.** The packed Keccak-f and its proof, the sponges, the runner protocol and import
+policy, and the Python runner session, campaign and benchmark helpers live in
+[`lean-hashsig-tools`](https://github.com/alexanderlhicks/lean-hashsig-tools). This repository and
+`lean-xmss-faster` carry the same pinned copy in `vendor/hashsig-tools`, and `UPSTREAM_REVISION` there names
+its commit. Never edit the copy. Change `lean-hashsig-tools` first. Then, from a checkout of it, install
+the same commit in both repositories with `python3 scripts/vendor.py <repository>/formal --rev COMMIT`.
+Build, run the import checks and replay the corpora in both before committing.
+`python3 scripts/vendor.py <repository>/formal --check` reports a copy that differs from its pin.
+
+**Add a scheme implementation.** A new repository vendors the same copy and follows the same layout:
+
+- a readable reference in `Scheme/Core/`;
+- a fast implementation in `Fast/`, with its equality proofs in `Proof/Fast/`;
+- runners that speak `HashSigTools.Runner.Protocol`;
+- import checks that call `HashSigTools.Runner.ImportPolicy`;
+- a campaign built on `hashsig_tools.campaign` that supplies the scheme's mutations, exit labels and
+  comparators.
 
 ## Ownership of the comparators
 
