@@ -221,7 +221,24 @@ a time. The [kernel](vendor/hashsig-tools/HashSigTools/Fast/Four.lean) interleav
 corresponding 64-bit words and applies the same Lean round to each state. The
 [permutation proof](vendor/hashsig-tools/HashSigTools/Proof/Four.lean) and
 [chain proof](Proof/Fast/Wots.lean) show that the results agree with the scalar
-functions in input order. Verification still uses scalar chains of varying lengths.
+functions in input order.
+The proof covers the Lean definitions. Lean's compiler and LLVM generate the
+machine instructions and remain part of the trusted toolchain.
+
+The verifier groups the 36 WOTS chains in each layer by the top two bits of
+the starting digit. For each batch it advances the longer chains individually
+until all four have the same number of steps left. The
+[shared implementation](vendor/hashsig-tools/HashSigTools/Fast/Chains.lean)
+keeps the original address of each chain and restores signature order before
+compression. The [proof](vendor/hashsig-tools/HashSigTools/Proof/Chains.lean)
+covers arbitrary starting positions and incomplete batches. Key generation
+starts all chains at zero and skips grouping. Both paths encode the endpoints
+directly into the byte string for compression.
+
+[The FORS verifier](Fast/ViewVerify.lean) processes the 16 openings in groups of
+four. It batches both the leaf hashes and the ten rounds of parent hashes.
+The [proof](Proof/Fast/ViewVerify.lean) relates these paths to independent scalar
+climbs, including the fallback for paths of unequal length.
 
 The [WOTS counter search](Fast/Counter.lean) tests four consecutive candidates
 when the budget permits. It uses the scalar search for the final one to three trials.
@@ -233,6 +250,7 @@ vector instructions, run the following from `formal/` with the pinned Lean toolc
 ```sh
 export PYTHONPATH=vendor/hashsig-tools/python
 python3 -m hashsig_tools.native
+python3 scripts/check_runners.py --runner fast-native --fast-only --corpus Tests/RunnerCorpus.jsonl
 python3 scripts/check_runners.py --runner fast-native --fast-only --corpus Tests/SigningSearches.jsonl
 ```
 
@@ -253,18 +271,9 @@ PYTHONPATH=vendor/hashsig-tools/python taskset -c 15 python3 -m hashsig_tools.be
   --runs 7 --keygens 3 --leanvm .lake/libleanvm.so
 ```
 
-We rotated the three executables on CPU 15 over three runs. Each run timed
-one standard key generation and seven signatures. The table gives the median
-across runs, using each run's median for signing.
-
-| Operation | Previous scalar | Portable `fast` | `fast-native` |
-| --- | ---: | ---: | ---: |
-| Standard keygen | 646 ms | 513 ms | 274 ms |
-| Sign | 128 ms | 124 ms | 110 ms |
-
-In a separate comparison on the same core, `fast-native` and leanVM took 273 ms
-and 74.9 ms for keygen and 107 ms and 92.3 ms for signing. The public key and
-all seven signatures matched byte for byte.
+In one comparison on CPU 15, `fast-native` took 275 ms for standard key generation
+and 115 ms for signing. The corresponding leanVM medians were 80.7 ms and
+97.5 ms. The public key and all seven signatures matched byte for byte.
 
 Pass `--runner .lake/build/bin/fast-native` to measure the CPU-specific build.
 Use an available core and the leanVM 0.23.0 library built above. Omit `--leanvm` for Lean
@@ -275,31 +284,33 @@ samples are indicative. The native verification benchmark below times Lean witho
 ### Verification benchmark
 
 ```sh
-lake build benchVerify
-taskset -c 11 .lake/build/bin/benchVerify Tests/RunnerCorpus.jsonl --check
+PYTHONPATH=vendor/hashsig-tools/python python3 -m hashsig_tools.native --bench
+taskset -c 11 .lake/build/bin/benchVerify-native Tests/RunnerCorpus.jsonl --check
 ```
 
+Use `lake build benchVerify` and `.lake/build/bin/benchVerify` for the portable build.
 The benchmark warms each valid signature, reports the median of 60 full verifications, and
 times the signature buffer, digest, FORS, WOTS, hypertree climbs, and root comparison separately.
-The phase clocks instrument the same recovery functions as the fast runner. The baseline uses
-fast hashes with the reference verification algorithm.
+The phase clocks instrument the same recovery functions as the fast runner. The
+single-block column times the reference algorithm with fast hashes.
 
-Before the four-way signing change, we ran six paired verification benchmarks, three on CPU 11
-and three to CPU 17. Taking the median across runs per fixture and then across the six
-fixtures, verification fell from 1.28 ms to 1.10 ms. The faster fixture medians ranged
-from 1.06 to 1.17 ms. A WOTS chain step took 0.81 µs and a packed permutation took
-0.72 µs, giving a median 829-permutation floor of 0.60 ms.
+We rotated the three builds over six runs on a shared machine, three pinned to CPU 11
+and three to CPU 10. Each entry is the median across the six valid fixtures after
+taking the median across runs for each fixture. Times are in microseconds. The
+phase clocks run separately, so their medians need not sum to the total.
 
-The machine was shared. One run of each binary exceeded the timing budget. Both
-samples are included in these medians. In a separate check after the four-way
-change, three of four verification runs exceeded the budget under load. One of
-three runs of the preceding binary also exceeded it. The signing measurements
-above do not establish a change in verification speed.
+| Verifier | Full verification (µs) | FORS (µs) | WOTS (µs) | Hypertree climbs (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| Previous scalar verifier | 1162.75 | 281 | 700.75 | 47.5 |
+| Four-way, portable | 1110 | 257 | 644.5 | 46.75 |
+| Four-way, host CPU | 852.5 | 180.75 | 492.25 | 49 |
 
-The `--check` budget is three times the
-measured floor to cover the full-path cost and modest run-to-run variation.
-Run it on an idle pinned core. Hosted CI runs the proofs, import guards, and
-corpus replay with startup and memory limits, plus the directed WOTS regressions.
+The host build was 1.36× faster overall than the previous verifier. These timings
+are indicative. The `--check` regression budget remains three times the measured
+cost of 829 scalar permutations. One run of the previous verifier exceeded the
+budget and is included. Both new builds passed every run. Use an idle pinned core
+for this check. Hosted CI runs the proofs, import guards, and corpus replay with
+startup and memory limits, plus the directed WOTS regressions.
 
 ### Automated key generation
 

@@ -57,20 +57,20 @@ private theorem wotsRoot_eq (P : Bytes) (layer tree leaf : Nat) (message : Node)
   change (if _ then none else some (hashNode _)).map writeNode = (if _ then none else _)
   split
   · rfl
-  · rw [Option.map_some, hashNode_eq]
+  · rw [Option.map_some, hashNode_eq, writeNodes_eq, recoverNodes_eq]
     change some (Gen.th hashes P (adrs layer tree WOTS_PK leaf) _) =
       some (Gen.th hashes P (adrs layer tree WOTS_PK leaf) (List.flatten (List.mapM (m := Id) _ _)))
     rw [mapM_id]
     congr 2
-    rw [← Span.drop_toBytes, ← Span.chunks_toBytes, List.zipIdx_map]
+    rw [← Span.drop_toBytes, ← Span.chunks_toBytes, List.zipIdx_map, List.zipIdx_map]
     simp only [List.map_map]
     apply congrArg List.flatten
     apply List.map_congr_left
     rintro ⟨part, i⟩ hp
+    dsimp only [Function.comp, Prod.map, id]
     have hl := Span.chunk_size (sig.drop 4) N V (by decide)
       (by change sig.size - 4 = V * N; omega) part (List.fst_mem_of_mem_zipIdx hp)
     rw [← chainNodes, chainNodes_eq _ _ _ _ _ _ _ _ hP, Span.writeNode_node _ hl]
-    rfl
 
 private theorem foldClimb_eq (P : Bytes) (layer tree kind keypair leaf : Nat)
     (indexAt : Nat → Nat → Nat) (steps : List (Span × Nat)) (node : Node)
@@ -133,13 +133,53 @@ private theorem openFors_eq (P : Bytes) (tree keypair c s : Nat) (opening : Span
   rw [Span.node_eq, leafHash_eq _ _ _ _ _ _ _ _ hP htake, Span.take_toBytes, Span.drop_toBytes]
   rfl
 
+private theorem forsClimb4_eq (header : Packed) (xs : Four Opening) (nodes : Four Node)
+    (as bs cs ds : List (Span × Nat)) :
+    forsClimb4 header xs nodes as bs cs ds =
+      ⟨forsClimb header xs.a nodes.a as, forsClimb header xs.b nodes.b bs,
+       forsClimb header xs.c nodes.c cs, forsClimb header xs.d nodes.d ds⟩ := by
+  induction as generalizing nodes bs cs ds with
+  | nil => rfl
+  | cons a as ih =>
+    cases bs with
+    | nil => rfl
+    | cons b bs =>
+      cases cs with
+      | nil => rfl
+      | cons c cs =>
+        cases ds with
+        | nil => rfl
+        | cons d ds =>
+          rw [forsClimb4]
+          rw [ih, permute4_eq]
+          rfl
+
+private theorem openingRoots4_eq (header : Packed) (xs : Four Opening) :
+    openingRoots4 header xs = xs.map (openingRoot header) := by
+  unfold openingRoots4
+  dsimp only
+  rw [forsClimb4_eq, permute4_eq]
+  rfl
+
+private theorem openingRoot_eq (header : Packed) (s c : Nat) (opening : Span) :
+    openingRoot header ((s, opening), c) =
+      climb header (forsIndex c) s
+        (chainStep (withHeight header 0) (opening.take N).node (forsIndex c 0 s))
+        ((opening.drop N).chunks N) := by
+  unfold openingRoot forsClimb climb
+  congr 2
+  funext node entry
+  rcases entry with ⟨sibling, z⟩
+  dsimp only [forsParentBlock]
+  split <;> rfl
+
 private theorem forsRoot_eq (P : Bytes) (tree keypair : Nat) (indices : List Nat) (sig : Span)
     (hP : P.length = N) (hs : sig.size = K * ((A + 1) * N)) :
     writeNode (forsRoot P tree keypair indices sig) =
     Gen.forsPkFromSig hashes P tree keypair indices sig.toBytes := by
   unfold forsRoot Gen.forsPkFromSig
   dsimp only
-  rw [hashNode_eq]
+  rw [hashNode_eq, writeNodes_eq, mapInFours_eq _ _ (openingRoots4_eq _)]
   change Gen.th hashes P (adrs 0 tree FORS_ROOTS keypair) _ =
     Gen.th hashes P (adrs 0 tree FORS_ROOTS keypair) (List.flatten (List.mapM (m := Id) _ _))
   rw [mapM_id]
@@ -151,6 +191,8 @@ private theorem forsRoot_eq (P : Bytes) (tree keypair : Nat) (indices : List Nat
   rintro ⟨⟨s, opening⟩, c⟩ hp
   have hm := List.fst_mem_of_mem_zipIdx hp
   have ho := Span.chunk_size sig ((A + 1) * N) K (by decide) hs opening (List.of_mem_zip hm).2
+  dsimp only [Function.comp, Prod.map, id]
+  rw [openingRoot_eq]
   exact openFors_eq _ _ _ _ _ _ hP ho
 
 attribute [local irreducible] wotsRoot Gen.wotsPkFromSig climb Gen.climb in
