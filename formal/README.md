@@ -293,15 +293,21 @@ relates the result to the addressed hash. This avoids building the 648-byte
 WOTS endpoint list during verification and key generation, and the 288-byte
 FORS root list during verification.
 
-[FORS signing](Fast/Signing.lean) reads each tree's 1,024 secrets from packed
-SHAKE256 lanes. It unpacks four secrets at a time and hashes the four leaves
-together, preserving the global leaf indices. It serializes only the one secret
-per tree that appears in the signature. The [signing proof](Proof/Fast/Signing.lean)
-checks both the leaves and the selection of that secret, including the empty
-result for an out-of-range index.
+[FORS signing](Fast/Fors.lean) squeezes eight independent SHAKE256 streams
+together. Nine rate blocks contain exactly 68 secrets of 18 bytes each.
+The reader unpacks 15 such groups directly from the states, then takes
+the first nine lanes of block 136 for the final four secrets. Each tree
+has 1,024 secrets. Only the selected secret is serialized for its opening.
+Partial batches of trees use the same layout with scalar SHAKE.
+The [FORS proof](Proof/Fast/Fors.lean) checks the lane order, tree numbers,
+leaf addresses and selected secret, including out-of-range indices. The
+[signing proof](Proof/Fast/Signing.lean) relates the openings to the reference.
 
-[Merkle construction](Fast/Tree.lean) batches four parents at each height for
-both FORS and WOTS trees. It hashes the remaining one to three parents individually.
+[Merkle construction](Fast/Tree.lean) computes the address prefix and
+global index offset once per level for both FORS and WOTS trees. Full
+batches of eight parents or FORS leaves use one eight-way permutation on
+AVX-512 and two four-way permutations elsewhere. Four remaining parents
+share a permutation, with up to three final parents hashed individually.
 The [tree proof](Proof/Fast/Tree.lean) shows that every level matches the reference,
 so the authentication paths and roots agree.
 
@@ -354,6 +360,29 @@ for 32 leaves over 100 rounds after one warm-up.
 | 23 | 10,991 | 10,871 | 2,611 | 2,148 |
 | 25 | 10,786 | 10,730 | 2,650 | 2,200 |
 
+### FORS signing benchmark
+
+```sh
+PYTHONPATH=vendor/hashsig-tools/python python3 -m hashsig_tools.native --bench
+taskset -c 24 .lake/build/bin/benchVerify --fors
+taskset -c 24 .lake/build/bin/benchVerify-native --fors
+```
+
+The [benchmark](Runner/Benchmark.lean) checks every secret in 19 trees
+against the continuous lane reader with 135-, 136- and 137-byte inputs.
+It checks selected secrets at group boundaries and compares complete
+roots and openings to the reference with fast hashes. It then measures
+40 calls to `forsSign` for 16 trees, varying the tree address after a warm-up.
+
+On the shared AVX-512 host, the standalone benchmark gave the following
+median times in milliseconds.
+
+| CPU | Portable | Native |
+| --- | ---: | ---: |
+| 20 | 23.8 | 9.1 |
+| 24 | 23.5 | 8.0 |
+| 28 | 23.4 | 8.9 |
+
 ### Key generation and signing benchmark
 
 The benchmark prepares a standard-profile key from a zero seed. The first message
@@ -365,32 +394,33 @@ PYTHONPATH=vendor/hashsig-tools/python taskset -c 25 python3 -m hashsig_tools.be
   --runner .lake/build/bin/fast-native --runs 24 --keygens 9 --leanvm .lake/libleanvm.so
 ```
 
-We alternated the previous and current runners on CPUs 20, 23 and 25 of
-a shared AVX-512 host. Both versions already batched WOTS chains within
-each leaf. The current version also batches eight leaves and pairs the
-last four chains across leaves on AVX-512. After a warm-up each runner
-generated 12 keys and signed 24 messages per CPU. All keys and signatures
-matched byte for byte. Times are pooled wall-clock medians in milliseconds.
+We alternated the previous and current runners on CPUs 20, 24 and 28 of
+a shared AVX-512 host. Both versions already batched eight WOTS leaves.
+The previous version processed one FORS stream per tree and hashed four
+leaves or parents at a time. After a warm-up each runner generated 12
+keys and signed 96 messages per CPU. All keys and signatures matched byte
+for byte. The table shows pooled wall-clock medians in milliseconds.
 
 | Operation | Previous native | Current native | Previous portable | Current portable |
 | --- | ---: | ---: | ---: | ---: |
-| Standard key generation | 95.2 | 79.3 | 392.4 | 372.8 |
-| Signing | 31.3 | 30.2 | 72.4 | 74.7 |
+| Standard key generation | 83.9 | 84.2 | 369.7 | 353.8 |
+| Signing | 37.2 | 26.6 | 69.5 | 62.8 |
 
-Signing rebuilds two 32-leaf WOTS trees. A longer run with 96 messages
-per CPU on CPUs 21, 24 and 28 showed no consistent signing speedup.
-Native medians went from 34.3 to 34.8 ms and portable medians from 67.8
-to 69.1 ms. The two builds produced identical signatures to their predecessors.
+A separate native run timed the stages within signing on the same CPUs
+and messages. The median time in FORS fell from 19.7 to 10.0 ms.
+The randomizer search took 5.4 ms and the three WOTS layers together
+took 8.7 ms in the current build. These stage medians need not sum to
+the median signing time.
 
 In separate comparisons with leanVM 0.23.0, the public key and all 24
 signatures matched byte for byte on both CPUs. The table shows medians
 in milliseconds for nine key generations and 24 signatures per CPU.
-Host load varied between runs.
+Host load varied between runs. Compare implementations within each run.
 
-| Operation | Lean native CPU 23 | leanVM CPU 23 | Lean native CPU 25 | leanVM CPU 25 |
+| Operation | Lean native CPU 17 | leanVM CPU 17 | Lean native CPU 22 | leanVM CPU 22 |
 | --- | ---: | ---: | ---: | ---: |
-| Standard key generation | 79.0 | 72.5 | 78.9 | 81.9 |
-| Signing | 30.5 | 85.2 | 41.7 | 85.0 |
+| Standard key generation | 76.6 | 66.7 | 70.4 | 66.7 |
+| Signing | 23.1 | 79.8 | 19.6 | 79.6 |
 
 Omit `--runner` to measure the portable build.
 Use an available core and the leanVM 0.23.0 library built above. Omit `--leanvm` for Lean

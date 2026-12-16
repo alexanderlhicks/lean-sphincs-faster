@@ -1,7 +1,7 @@
 module
 
 public import Fast.Parallel
-public import Fast.Tree
+public import Fast.Fors
 public import Fast.LeafBatch
 
 @[expose] public section
@@ -30,7 +30,7 @@ def wotsLevels (P S : Bytes) (layer tree height : Nat) (parallel : Bool) : List 
   let derive := LeafBatch.generate P S layer tree
   let indices := List.range (2 ^ height)
   let leaves := if parallel then parallelChunks derive indices 4096 else derive indices
-  merkleNodes (treeParentBlock P layer tree) height leaves.toArray
+  merkleNodes (treeParentLevel P layer tree) height leaves.toArray
 
 def prepare (seed : Bytes) (height : Nat) : Bytes × PreparedKey := Id.run do
   let material ← hashes.shake256 (TAG ++ List.replicate 6 0 ++ be 1 height ++ adrs 0 0 KEYS ++ seed) (N + 32)
@@ -44,44 +44,26 @@ def prepare (seed : Bytes) (height : Nat) : Bytes × PreparedKey := Id.run do
   let kept := (levels.map fun level ↦ level.map writeNode).toArray
   return (P ++ root, ⟨seed, P, prf, root, height, kept, surrogates⟩)
 
-/-- The four leaf addresses have consecutive indices within FORS tree c. -/
-def forsLeaves4 (template : Packed) (c start : Nat) (xs : Four Node) : Four Node :=
-  let block := fun i ↦ chainBlock template (forsIndex c 0 i)
-  let inputs : Four Packed := ⟨block start xs.a, block (start + 1) xs.b,
-    block (start + 2) xs.c, block (start + 3) xs.d⟩
-  (permute4 inputs).map digestNode
+def forsParentLevel (header : Packed) (c z : Nat) : ParentLevel :=
+  ⟨withHeight header z, c * 2 ^ (A - z)⟩
 
-/-- Skip whole groups and serialize only the selected secret. The group count
-excludes spare lanes at the end of the last SHAKE block. -/
-def forsSecret : Nat → List UInt64 → Nat → Bytes
-  | n + 1, a :: b :: c :: d :: e :: f :: g :: h :: i :: rest, s =>
-    match s with
-    | j + 4 => forsSecret n rest j
-    | _ =>
-      let xs := ShakeChains.unpackFour a b c d e f g h i
-      writeNode (match s with | 0 => xs.a | 1 => xs.b | 2 => xs.c | _ => xs.d)
-  | _, _, _ => []
-
-def forsSigningOpening (c s : Nat) (header : Packed) (input : Bytes) : Bytes × Bytes :=
-  let groups := 2 ^ A / 4
-  let ws := ShakeChains.lanes input groups
-  let leaves := ShakeChains.consume (forsLeaves4 (withHeight header 0) c) 0 groups ws
-  let levels := merkleNodes (fun z i ↦ parentBlock (withHeight header z) (forsIndex c z i))
+def forsSigningOpening (c s : Nat) (header : Packed) (groups : List (Four Node)) : Bytes × Bytes :=
+  let leaves := Fors.leaves (withHeight header 0) (c * 2 ^ A) 0 groups
+  let levels := merkleNodes (forsParentLevel header c)
     A leaves.toArray
   let path := (List.range A).map fun z ↦ nodeAt levels z ((s / 2 ^ z).xor 1)
-  (nodeAt levels A 0, forsSecret groups ws s ++ path.flatten)
+  (nodeAt levels A 0, Fors.secret groups s ++ path.flatten)
 
-def forsSigningStep (header : Packed) (input : Nat → Bytes) (acc : Bytes × Bytes)
-    (entry : Nat × Nat) : Bytes × Bytes :=
+def forsSigningStep (header : Packed) (acc : Bytes × Bytes) (entry : Fors.Material) : Bytes × Bytes :=
   let (roots, sig) := acc
-  let (s, c) := entry
-  let opening := forsSigningOpening c s header (input c)
+  let ((s, c), groups) := entry
+  let opening := forsSigningOpening c s header groups
   (roots ++ opening.1, sig ++ opening.2)
 
 def forsSignWith (P : Bytes) (tree keypair : Nat) (indices : List Nat)
     (input : Nat → Bytes) : Bytes × Bytes :=
   let header := singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray
-  let (roots, sig) := indices.zipIdx.foldl (forsSigningStep header input) ([], [])
+  let (roots, sig) := (Fors.derive input indices.zipIdx).foldl (forsSigningStep header) ([], [])
   (writeNode (hashNode (P ++ adrs 0 tree FORS_ROOTS keypair ++ roots)), sig)
 
 def forsSign (P S : Bytes) (tree keypair : Nat) (indices : List Nat) : Bytes × Bytes :=

@@ -1,6 +1,7 @@
 module
 
 public import Fast.Nodes
+public import HashSigTools.Fast.Chain8
 
 @[expose] public section
 
@@ -38,28 +39,50 @@ def parentHash (header : Packed) (height index : Nat) (left right : Node) : Node
 
 def forsIndex (treeNumber height index : Nat) : Nat := treeNumber * 2 ^ (A - height) + index
 
-/-- Hash adjacent pairs, batching four independent parents at the same height.
-The last two levels of a binary tree use the scalar tail. -/
-def parentLevel (block : Nat → Node → Node → Packed) (low : Array Node) : List Node :=
-  let input := fun i ↦ block i (low.getD (2 * i) ⟨0, 0, 0⟩) (low.getD (2 * i + 1) ⟨0, 0, 0⟩)
-  mapInFours (fun i ↦ digestNode (permute (input i)))
-    (fun is ↦ (permute4 (is.map input)).map digestNode) (List.range (low.size / 2))
+/-- Use one eight-way permutation on AVX-512, two four-way ones elsewhere. -/
+def hashEight (xs : Eight Packed) : Eight Node :=
+  if Chain8.eightChains then (Eight.permute8 xs).map digestNode
+  else ⟨(permute4 xs.lo).map digestNode, (permute4 xs.hi).map digestNode⟩
+
+/-- Hash a level in index order without allocating a list of indices.
+The final four parents share a permutation. A shorter tail is scalar. -/
+@[specialize] def parentRange (input : Nat → Packed) : Nat → Nat → List Node
+  | start, n + 8 =>
+    let ys := hashEight
+      ⟨⟨input start, input (start + 1), input (start + 2), input (start + 3)⟩,
+       ⟨input (start + 4), input (start + 5), input (start + 6), input (start + 7)⟩⟩
+    Chain8.prepend ys.lo (Chain8.prepend ys.hi (parentRange input (start + 8) n))
+  | start, n =>
+    mapInFours (fun i ↦ digestNode (permute (input i)))
+      (fun is ↦ (permute4 (is.map input)).map digestNode) (List.range' start n)
+
+/-- Compute the address prefix and global index offset once per level. -/
+structure ParentLevel where
+  header : Packed
+  base : Nat
+
+def ParentLevel.block (level : ParentLevel) (i : Nat) (left right : Node) : Packed :=
+  parentBlock level.header (level.base + i) left right
+
+def parentLevel (level : ParentLevel) (low : Array Node) : List Node :=
+  let input := fun i ↦ level.block i (low.getD (2 * i) ⟨0, 0, 0⟩) (low.getD (2 * i + 1) ⟨0, 0, 0⟩)
+  parentRange input 0 (low.size / 2)
 
 /-- The levels from leaves to root. Each level gives constant-time access to its packed nodes. -/
-def merkleNodes (block : Nat → Nat → Node → Node → Packed) :
+def merkleNodes (level : Nat → ParentLevel) :
     Nat → Array Node → List (Array Node)
   | 0, leaves => [leaves]
   | height + 1, leaves =>
-    let levels := merkleNodes block height leaves
-    let high := parentLevel (block (height + 1)) (levels.getLastD #[])
+    let levels := merkleNodes level height leaves
+    let high := parentLevel (level (height + 1)) (levels.getLastD #[])
     levels ++ [high.toArray]
 
 def nodeAt (levels : List (Array Node)) (z i : Nat) : Bytes :=
   (((levels.getD z #[])[i]?).map writeNode).getD []
 
-def treeParentBlock (P : Bytes) (layer tree : Nat) : Nat → Nat → Node → Node → Packed :=
+def treeParentLevel (P : Bytes) (layer tree : Nat) : Nat → ParentLevel :=
   let header := singleInit (treePrefix P layer tree TREE 0).toArray
-  fun z ↦ parentBlock (withHeight header z)
+  fun z ↦ ⟨withHeight header z, 0⟩
 
 def forsLeafWith (header : Packed) (P : Bytes) (tree keypair c s : Nat) (value : Bytes) : Node :=
   if P.length = N ∧ value.length = N then
