@@ -3,6 +3,7 @@ module
 public import HashSigTools.Proof.Chains
 public import HashSigTools.Proof.Chain18
 public import HashSigTools.Proof.ShakeChains
+public import HashSigTools.Proof.Chain8
 public import Fast.Wots
 public import Proof.Fast.Tree
 public import Proof.Fast.Signature
@@ -124,7 +125,7 @@ theorem wotsPkNode_eq (P S : Bytes) (layer tree leaf : Nat) :
     (xs.mapM f : List β) = xs.map f from fun _ _ ↦ List.idRun_mapM]
   split
   · rename_i hp
-    rw [compress_eq, List.flatMap_def, ShakeChains.endpoints_eq,
+    rw [compress_eq, List.flatMap_def, Chain8.endpoints_eq, ShakeChains.endpoints_eq,
       show V * N = V / 4 * 72 by decide, chunks_starts,
       List.zipIdx_map, List.map_map, List.map_map]
     congr 1
