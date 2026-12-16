@@ -1,5 +1,6 @@
 module
 
+public import HashSigTools.Fast.Four
 public import Fast.Tree
 public import Fast.Counter
 
@@ -48,10 +49,28 @@ def chainWith (header : Packed) (P : Bytes) (layer tree leaf chainIndex : Nat)
 def chain (P : Bytes) (layer tree leaf chainIndex : Nat) (value : Bytes) (start stop : Nat) : Bytes :=
   chainWith (chainHeader P layer tree leaf) P layer tree leaf chainIndex value start stop
 
+/-- All four public-key chains start at step zero and run to the same endpoint. -/
+def chainSteps4 (templates : Four Packed) (nodes : Four Node) (steps : List Nat) : Four Node :=
+  steps.foldl (fun values step ↦
+    let blocks := templates.zipWith (fun header value ↦ chainBlock header step value) values
+    (permute4 blocks).map digestNode) nodes
+
+def pkChain (header : Packed) (P : Bytes) (layer tree leaf : Nat) (x : Bytes × Nat) : Bytes :=
+  chainWith header P layer tree leaf x.2 x.1 0 (W - 1)
+
+def pkChains4 (header : Packed) (P : Bytes) (layer tree leaf : Nat)
+    (xs : Four (Bytes × Nat)) : Four Bytes :=
+  if P.length = N ∧ xs.a.1.length = N ∧ xs.b.1.length = N ∧
+      xs.c.1.length = N ∧ xs.d.1.length = N then
+    let templates := xs.map fun x ↦ withHeight header x.2
+    let nodes := xs.map fun x ↦ readChainValue x.1
+    (chainSteps4 templates nodes (List.range' 0 (W - 1))).map writeChainValue
+  else xs.map (pkChain header P layer tree leaf)
+
 def wotsPkNode (P S : Bytes) (layer tree leaf : Nat) : Node :=
   let starts := Id.run (Gen.wotsSecrets hashes P S layer tree leaf)
   let header := chainHeader P layer tree leaf
-  let ends := starts.zipIdx.map fun (x, i) ↦ chainWith header P layer tree leaf i x 0 (W - 1)
+  let ends := mapInFours (pkChain header P layer tree leaf) (pkChains4 header P layer tree leaf) starts.zipIdx
   hashNode (P ++ adrs layer tree WOTS_PK leaf ++ ends.flatten)
 
 def wotsSign (P S : Bytes) (layer tree leaf : Nat) (M : Bytes) : Option Bytes := do

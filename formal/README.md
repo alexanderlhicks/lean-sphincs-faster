@@ -210,6 +210,34 @@ Every `counterRegrind` case passed all digit checks and was rejected at the root
 keys and six messages per key, and 8,192 verification mutations, and uploads the reports and any
 mismatches. It runs a short version on pull requests that change the campaign scripts.
 
+### Four-way Keccak
+
+[WOTS public-key generation](Fast/Wots.lean) processes four full-length chains at
+a time. The [kernel](vendor/hashsig-tools/HashSigTools/Fast/Four.lean) interleaves
+corresponding 64-bit words and applies the same Lean round to each state. The
+[permutation proof](vendor/hashsig-tools/HashSigTools/Proof/Four.lean) and
+[chain proof](Proof/Fast/Wots.lean) show that the results agree with the scalar
+functions in input order. Verification still uses scalar chains of varying lengths.
+
+The [WOTS counter search](Fast/Counter.lean) tests four consecutive candidates
+when the budget permits. It uses the scalar search for the final one to three trials.
+The [proof](Proof/Fast/Counter.lean) preserves the earliest successful counter and its digits.
+
+`lake build fast` builds the portable executable. To let LLVM use the local CPU's
+vector instructions, run the following from `formal/` with the pinned Lean toolchain.
+
+```sh
+export PYTHONPATH=vendor/hashsig-tools/python
+python3 -m hashsig_tools.native
+python3 scripts/check_runners.py --runner fast-native --fast-only --corpus Tests/SigningSearches.jsonl
+```
+
+The helper builds `fast`, recompiles only Lean's generated four-way module for the
+host CPU, and links `.lake/build/bin/fast-native` separately. Rebuild it after source
+changes and on each target machine. There is no runtime CPU dispatch. On the tested
+x86-64 host with AVX-512, the kernel used four-wide 256-bit vector rotates and
+ternary logic. The compiler chooses the instruction sequence for each target.
+
 ### Key generation and signing benchmark
 
 The benchmark prepares a standard-profile key from a zero seed. The first message
@@ -217,15 +245,24 @@ contains the 36 bytes 0 through 35. Each subsequent sample increments the first 
 
 ```sh
 lake build fast
-PYTHONPATH=vendor/hashsig-tools/python taskset -c 11 python3 -m hashsig_tools.benchmark sphincs \
+PYTHONPATH=vendor/hashsig-tools/python taskset -c 15 python3 -m hashsig_tools.benchmark sphincs \
   --runs 7 --keygens 3 --leanvm .lake/libleanvm.so
 ```
 
-On CPU 11 the median of three standard key generations fell from 743 ms to
-638 ms, compared with 64.7 ms for leanVM. The median of seven signatures fell
-from 150 ms to 120 ms, compared with 78.7 ms for leanVM. The public key and all
-seven signatures matched byte for byte.
+We rotated the three executables on CPU 15 over three runs. Each run timed
+one standard key generation and seven signatures. The table gives the median
+across runs, using each run's median for signing.
 
+| Operation | Previous scalar | Portable `fast` | `fast-native` |
+| --- | ---: | ---: | ---: |
+| Standard keygen | 646 ms | 513 ms | 274 ms |
+| Sign | 128 ms | 124 ms | 110 ms |
+
+In a separate comparison on the same core, `fast-native` and leanVM took 273 ms
+and 74.9 ms for keygen and 107 ms and 92.3 ms for signing. The public key and
+all seven signatures matched byte for byte.
+
+Pass `--runner .lake/build/bin/fast-native` to measure the CPU-specific build.
 Use an available core and the leanVM 0.23.0 library built above. Omit `--leanvm` for Lean
 alone or pass `--runner PATH` to time an earlier binary. The Lean timings include a JSON
 round trip to a warmed process. The script calls leanVM through its C ABI. These small
@@ -243,14 +280,19 @@ times the signature buffer, digest, FORS, WOTS, hypertree climbs, and root compa
 The phase clocks instrument the same recovery functions as the fast runner. The baseline uses
 fast hashes with the reference verification algorithm.
 
-We alternated previous and current binaries for six paired runs, three pinned to CPU 11
+Before the four-way signing change, we ran six paired verification benchmarks, three on CPU 11
 and three to CPU 17. Taking the median across runs per fixture and then across the six
-fixtures, verification fell from 1.28 ms to 1.10 ms. The current fixture medians ranged
+fixtures, verification fell from 1.28 ms to 1.10 ms. The faster fixture medians ranged
 from 1.06 to 1.17 ms. A WOTS chain step took 0.81 µs and a packed permutation took
 0.72 µs, giving a median 829-permutation floor of 0.60 ms.
 
 The machine was shared. One run of each binary exceeded the timing budget. Both
-samples are included in these medians. The `--check` budget is three times the
+samples are included in these medians. In a separate check after the four-way
+change, three of four verification runs exceeded the budget under load. One of
+three runs of the preceding binary also exceeded it. The signing measurements
+above do not establish a change in verification speed.
+
+The `--check` budget is three times the
 measured floor to cover the full-path cost and modest run-to-run variation.
 Run it on an idle pinned core. Hosted CI runs the proofs, import guards, and
 corpus replay with startup and memory limits, plus the directed WOTS regressions.
