@@ -24,7 +24,7 @@ private def packedSample (initial : FastKeccak.Packed) (count : Nat) : IO (Nat �
   let elapsed := (← IO.monoNanosNow) - start
   return (elapsed, state)
 
-private def packedFloor : IO Nat := do
+private def scalarBaseline : IO Nat := do
   let count := 300_000
   let (_, warm) ← packedSample (FastKeccak.pack (Vector.replicate 25 0)) 30_000
   let (first, s₁) ← packedSample warm count
@@ -42,7 +42,7 @@ private def chainSample (template : FastKeccak.Packed) (initial : Fast.Node) (co
     node := Fast.chainStep template node (i % Spec.W)
   return ((← IO.monoNanosNow) - start, node)
 
-private def chainFloor : IO Nat := do
+private def chainBaseline : IO Nat := do
   let count := 300_000
   let headerBytes := List.replicate 36 42
   let template := FastKeccak.singleInit headerBytes.toArray
@@ -121,18 +121,18 @@ def main (args : List String) : IO Unit := do
     | .ok (some input) => cases := cases.push input
     | .ok none => pure ()
   unless !cases.isEmpty do throw (IO.userError "no valid signatures in the corpus")
-  let floor ← packedFloor
-  let _ ← chainFloor
+  let baseline ← scalarBaseline
+  let _ ← chainBaseline
   let mut worst := 0
   for (input, i) in cases.toList.zipIdx do
     let current ← IO.mkRef input
-    let baseline ← median current (fun pk msg sig ↦ Id.run (Spec.Gen.verify Fast.hashes pk msg sig)) 60
+    let singleBlock ← median current (fun pk msg sig ↦ Id.run (Spec.Gen.verify Fast.hashes pk msg sig)) 60
     let fast ← median current Fast.verify 60
-    IO.println s!"valid case {i}: single-block {baseline / 1000} μs, fast {fast / 1000} μs"
-    IO.println s!"  above the permutation floor: {(fast.toFloat - floor.toFloat) / 1000000} ms"
+    IO.println s!"valid case {i}: single-block {singleBlock / 1000} μs, fast {fast / 1000} μs"
+    IO.println s!"  difference from scalar baseline: {(fast.toFloat - baseline.toFloat) / 1000000} ms"
     let stages ← phaseMedians current
     IO.println s!"  phase medians (μs): buffer {stages[0]!}, digest {stages[1]!}, FORS {stages[2]!}, WOTS {stages[3]!}, climbs {stages[4]!}, root {stages[5]!}"
     worst := max worst fast
-  IO.println s!"packed floor {floor / 1000} μs, 3× target {3 * floor / 1000} μs, slowest median {worst / 1000} μs"
-  if enforce && worst > 3 * floor then
-    throw (IO.userError "verification exceeded three times the packed permutation floor")
+  IO.println s!"scalar baseline {baseline / 1000} μs, 3× target {3 * baseline / 1000} μs, slowest median {worst / 1000} μs"
+  if enforce && worst > 3 * baseline then
+    throw (IO.userError "verification exceeded three times the scalar baseline")

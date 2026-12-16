@@ -1,6 +1,6 @@
 module
 
-public import HashSigTools.Fast.Four
+public import HashSigTools.Fast.Chains
 public import Fast.Tree
 public import Fast.Counter
 
@@ -49,29 +49,42 @@ def chainWith (header : Packed) (P : Bytes) (layer tree leaf chainIndex : Nat)
 def chain (P : Bytes) (layer tree leaf chainIndex : Nat) (value : Bytes) (start stop : Nat) : Bytes :=
   chainWith (chainHeader P layer tree leaf) P layer tree leaf chainIndex value start stop
 
-/-- All four public-key chains start at step zero and run to the same endpoint. -/
+/-- Run the common suffix of four chains on their original address templates. -/
 def chainSteps4 (templates : Four Packed) (nodes : Four Node) (steps : List Nat) : Four Node :=
   steps.foldl (fun values step ↦
     let blocks := templates.zipWith (fun header value ↦ chainBlock header step value) values
     (permute4 blocks).map digestNode) nodes
 
-def pkChain (header : Packed) (P : Bytes) (layer tree leaf : Nat) (x : Bytes × Nat) : Bytes :=
-  chainWith header P layer tree leaf x.2 x.1 0 (W - 1)
+/-- Group the starting digits by their two high bits. Keep the chain address
+from the signature even when its evaluation is moved to another batch. -/
+def recoverNodes (header : Packed) (ds : List Nat) (values : List Node) : List Node :=
+  let digits := ds.toArray
+  let chains := values.zipIdx.map fun (v, i) ↦
+    FastKeccak.Chain.mk i (digits[i]?.getD 0) v
+  FastKeccak.Chain.recover (withHeight header) chainStep chainSteps4 (W - 1) (if ds.isEmpty then 0 else 2) 2 chains
 
-def pkChains4 (header : Packed) (P : Bytes) (layer tree leaf : Nat)
-    (xs : Four (Bytes × Nat)) : Four Bytes :=
-  if P.length = N ∧ xs.a.1.length = N ∧ xs.b.1.length = N ∧
-      xs.c.1.length = N ∧ xs.d.1.length = N then
-    let templates := xs.map fun x ↦ withHeight header x.2
-    let nodes := xs.map fun x ↦ readChainValue x.1
-    (chainSteps4 templates nodes (List.range' 0 (W - 1))).map writeChainValue
-  else xs.map (pkChain header P layer tree leaf)
+/-- Consume fixed-width nodes directly from one SHAKE or signature byte string. -/
+def readNodes : Nat → Bytes → List Node
+  | 0, _ => []
+  | n + 1, data => readChainValue data :: readNodes n (data.drop N)
+
+/-- Serialize the endpoints once, in the order required by WOTS compression. -/
+def writeNodes : List Node → Bytes
+  | [] => []
+  | v :: vs => prependWord v.lo (prependWord v.mid
+      (v.hi.toUInt8 :: (v.hi >>> 8).toUInt8 :: writeNodes vs))
+
+def endpointBytes (P : Bytes) (layer tree leaf : Nat) (data : Bytes) (ds : List Nat) : Bytes :=
+  let header := chainHeader P layer tree leaf
+  if P.length = N ∧ data.length = V * N then
+    writeNodes (recoverNodes header ds (readNodes V data))
+  else
+    ((chunks data N).zipIdx.map fun (v, i) ↦
+      chainWith header P layer tree leaf i v (ds.getD i 0) (W - 1)).flatten
 
 def wotsPkNode (P S : Bytes) (layer tree leaf : Nat) : Node :=
-  let starts := Id.run (Gen.wotsSecrets hashes P S layer tree leaf)
-  let header := chainHeader P layer tree leaf
-  let ends := mapInFours (pkChain header P layer tree leaf) (pkChains4 header P layer tree leaf) starts.zipIdx
-  hashNode (P ++ adrs layer tree WOTS_PK leaf ++ ends.flatten)
+  let material := Id.run (hashes.shake256 (P ++ adrs layer tree WOTS_PRF leaf ++ S) (V * N))
+  hashNode (P ++ adrs layer tree WOTS_PK leaf ++ endpointBytes P layer tree leaf material [])
 
 def wotsSign (P S : Bytes) (layer tree leaf : Nat) (M : Bytes) : Option Bytes := do
   let (counter, digits) ← wotsCounter P layer tree leaf M ATTEMPTS 0
