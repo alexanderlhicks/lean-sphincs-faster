@@ -1,6 +1,7 @@
 module
 
 public import HashSigTools.Fast.Chains
+public import HashSigTools.Fast.ShakeChains
 public import Fast.Tree
 public import Fast.Counter
 public import Fast.Compression
@@ -58,18 +59,15 @@ def recoverNodes (header : Packed) (ds : List Nat) (values : List Node) : List N
     FastKeccak.Chain.mk i (digits[i]?.getD 0) v
   FastKeccak.Chain.recover (withHeight header) chainStep Chain18.run (W - 1) (if ds.isEmpty then 0 else 2) 2 chains
 
-/-- Consume fixed-width nodes directly from one SHAKE or signature byte string. -/
-def readNodes : Nat → Bytes → List Node
-  | 0, _ => []
-  | n + 1, data => readChainValue data :: readNodes n (data.drop N)
-
 def wotsPkNode (P S : Bytes) (layer tree leaf : Nat) : Node :=
-  let material := Id.run (hashes.shake256 (P ++ adrs layer tree WOTS_PRF leaf ++ S) (V * N))
+  let input := P ++ adrs layer tree WOTS_PRF leaf ++ S
   let header := chainHeader P layer tree leaf
   let addr := adrs layer tree WOTS_PK leaf
   if P.length = N then
-    compress P addr (recoverNodes header [] (readNodes V material))
+    let ends := ShakeChains.endpoints (withHeight header) (W - 1) (V / 4) input
+    compress P addr ends
   else
+    let material := Id.run (hashes.shake256 input (V * N))
     let ends := (chunks material N).zipIdx.map fun (v, i) ↦
       chainWith header P layer tree leaf i v 0 (W - 1)
     hashNode (P ++ addr ++ ends.flatten)

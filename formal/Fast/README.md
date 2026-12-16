@@ -27,7 +27,7 @@ compiled executable trusts beyond them.
 | Runner operation | Fast function | Reference | Equality | Against the reviewed spec |
 | --- | --- | --- | --- | --- |
 | hashes | `Fast.hashes` | `Spec.concreteHashes` | `Implementation.runner_hashes_eq` | `keccak256_eq_reviewed`, `shake256_eq_reviewed` |
-| key generation | `Fast.prepare`, which keeps tree levels as arrays | `Gen.keygen concreteHashes` | `Fast.prepare_eq`, after `PreparedKey.toSecretKey` | `prepare_eq_reviewed` |
+| key generation | `Fast.prepare`, which keeps tree levels as arrays and feeds SHAKE256 output lanes straight into four-way WOTS chains (`FastKeccak.ShakeChains.endpoints`) | `Gen.keygen concreteHashes` | `Fast.prepare_eq`, after `PreparedKey.toSecretKey` | `prepare_eq_reviewed` |
 | signing | `Fast.signPrepared` | `Gen.sign concreteHashes`, with `key.toSecretKey` | `Fast.signPrepared_eq` | `prepared_sign_eq_reviewed` |
 | verification | `Fast.verify`, over views of the signature buffer, with WOTS chains recovered by `FastKeccak.Chain.recover` and FORS openings climbed four at a time | `Gen.verify concreteHashes` | `Fast.verify_with_fast_hashes` | `verify_eq_reviewed` |
 | WOTS counter search | `Fast.wotsCounter`, four candidates per batch | `Gen.wotsCounter concreteHashes` | `Fast.wotsCounter_eq` | `Implementation.wotsCounter_eq` |
