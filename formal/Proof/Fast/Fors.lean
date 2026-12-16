@@ -11,10 +11,6 @@ namespace leanSphincs.Fast.Fors
 
 open Spec FastKeccak FastKeccak.Leaf8
 
-def nodes : List (Four Node) → List Node
-  | [] => []
-  | x :: xs => Chain8.prepend x (nodes xs)
-
 private theorem blocks_eq (n : Nat) (s : Packed) :
     blocks n s = squeezeBlocks n s := by
   induction n generalizing s with
@@ -29,11 +25,15 @@ private theorem squeeze_eq (n : Nat) (states : Eight Packed) :
     rw [squeeze, squeeze8_eq, ih]
     simp only [Eight.map, Four.map, Eight.zipWith, Four.zipWith, single, blocks_eq]
 
+theorem mapDerived_eq {α : Type} (f : Material → α) (input : Nat → Bytes) (entries : List Entry) :
+    mapDerived f input entries = entries.map fun x ↦ f (x, single 15 (initial (input x.2))) := by
+  induction entries using mapDerived.induct input with
+  | case1 a b c d e g h i rest ih => rw [mapDerived, squeeze_eq, ih]; rfl
+  | case2 rest h => rw [mapDerived.eq_2 _ _ _ h]
+
 theorem derive_eq (input : Nat → Bytes) (entries : List Entry) :
     derive input entries = entries.map fun x ↦ (x, single 15 (initial (input x.2))) := by
-  induction entries using derive.induct input with
-  | case1 a b c d e f g h rest ih => rw [derive, squeeze_eq, ih]; rfl
-  | case2 rest h => rw [derive.eq_2 _ _ h]
+  exact mapDerived_eq id input entries
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1500000 in

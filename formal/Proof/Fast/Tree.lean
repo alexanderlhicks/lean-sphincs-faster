@@ -142,7 +142,7 @@ private theorem parentRange_eq (input : Nat → Packed) (start n : Nat) :
     intro xs
     simp only [permute4_eq, Four.map]
 
-private theorem parentLevel_eq (level : ParentLevel) (low : Array Node) :
+theorem parentLevel_eq (level : ParentLevel) (low : Array Node) :
     parentLevel level low = (List.range (low.size / 2)).map fun i ↦
       digestNode (permute (level.block i (low.getD (2 * i) ⟨0, 0, 0⟩)
         (low.getD (2 * i + 1) ⟨0, 0, 0⟩))) := by

@@ -63,15 +63,19 @@ def single : Nat → Packed → List (Four Node)
 abbrev Entry := Nat × Nat
 abbrev Material := Entry × List (Four Node)
 
-/-- Keep each selected leaf index and FORS tree number with its stream. -/
-def derive (input : Nat → Bytes) : List Entry → List Material
-  | a :: b :: c :: d :: e :: f :: g :: h :: rest =>
-    let entries : Eight Entry := ⟨⟨a, b, c, d⟩, ⟨e, f, g, h⟩⟩
+/-- Consume the eight streams before squeezing the next batch. -/
+@[specialize] def mapDerived {α : Type} (f : Material → α) (input : Nat → Bytes) :
+    List Entry → List α
+  | a :: b :: c :: d :: e :: f₀ :: g :: h :: rest =>
+    let entries : Eight Entry := ⟨⟨a, b, c, d⟩, ⟨e, f₀, g, h⟩⟩
     let states := entries.map fun x ↦ initial (input x.2)
     let ys := Eight.zipWith Prod.mk entries (squeeze 15 states)
-    ys.lo.a :: ys.lo.b :: ys.lo.c :: ys.lo.d ::
-      ys.hi.a :: ys.hi.b :: ys.hi.c :: ys.hi.d :: derive input rest
-  | rest => rest.map fun x ↦ (x, single 15 (initial (input x.2)))
+    f ys.lo.a :: f ys.lo.b :: f ys.lo.c :: f ys.lo.d ::
+      f ys.hi.a :: f ys.hi.b :: f ys.hi.c :: f ys.hi.d :: mapDerived f input rest
+  | rest => rest.map fun x ↦ f (x, single 15 (initial (input x.2)))
+
+def derive (input : Nat → Bytes) (entries : List Entry) : List Material :=
+  mapDerived id input entries
 
 /-- Serialize only the selected secret, preserving the empty result for
 out-of-range indices. -/
@@ -86,6 +90,10 @@ def secret : List (Four Node) → Nat → Bytes
   let block := fun i ↦ chainBlock template (base + i)
   ⟨block start xs.a, block (start + 1) xs.b,
    block (start + 2) xs.c, block (start + 3) xs.d⟩
+
+def nodes : List (Four Node) → List Node
+  | [] => []
+  | x :: xs => Chain8.prepend x (nodes xs)
 
 def leaves (template : Packed) (base : Nat) : Nat → List (Four Node) → List Node
   | start, a :: b :: rest =>

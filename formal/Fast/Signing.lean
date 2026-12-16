@@ -1,7 +1,7 @@
 module
 
 public import Fast.Parallel
-public import Fast.Fors
+public import Fast.ForsTree
 public import Fast.Search
 public import Fast.LeafBatch
 
@@ -49,22 +49,31 @@ def forsParentLevel (header : Packed) (c z : Nat) : ParentLevel :=
   ⟨withHeight header z, c * 2 ^ (A - z)⟩
 
 def forsSigningOpening (c s : Nat) (header : Packed) (groups : List (Four Node)) : Bytes × Bytes :=
-  let leaves := Fors.leaves (withHeight header 0) (c * 2 ^ A) 0 groups
-  let levels := merkleNodes (forsParentLevel header c)
-    A leaves.toArray
-  let path := (List.range A).map fun z ↦ nodeAt levels z ((s / 2 ^ z).xor 1)
-  (nodeAt levels A 0, Fors.secret groups s ++ path.flatten)
+  let level := forsParentLevel header c
+  let pick := fun z ↦ (s / 2 ^ z).xor 1
+  let input := some (withHeight header 0, c * 2 ^ A)
+  let (root, path) := Fors.treeOpening level pick input groups
+  (root, Fors.secret groups s ++ path)
 
-def forsSigningStep (header : Packed) (acc : Bytes × Bytes) (entry : Fors.Material) : Bytes × Bytes :=
-  let (roots, sig) := acc
+def forsEntry (header : Packed) (entry : Fors.Material) : Bytes × Bytes :=
   let ((s, c), groups) := entry
-  let opening := forsSigningOpening c s header groups
-  (roots ++ opening.1, sig ++ opening.2)
+  forsSigningOpening c s header groups
+
+/-- Append one opening to the accumulated roots and signature. -/
+def forsSigningStep (header : Packed) (acc : Bytes × Bytes) (entry : Fors.Material) :
+    Bytes × Bytes :=
+  let opening := forsEntry header entry
+  (acc.1 ++ opening.1, acc.2 ++ opening.2)
+
+/-- Collect the openings in order and concatenate each component once. -/
+def forsOpenings (header : Packed) (input : Nat → Bytes) (xs : List Fors.Entry) : Bytes × Bytes :=
+  let openings := Fors.mapDerived (forsEntry header) input xs
+  ((openings.map Prod.fst).flatten, (openings.map Prod.snd).flatten)
 
 def forsSignWith (P : Bytes) (tree keypair : Nat) (indices : List Nat)
     (input : Nat → Bytes) : Bytes × Bytes :=
   let header := singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray
-  let (roots, sig) := (Fors.derive input indices.zipIdx).foldl (forsSigningStep header) ([], [])
+  let (roots, sig) := forsOpenings header input indices.zipIdx
   (writeNode (hashNode (P ++ adrs 0 tree FORS_ROOTS keypair ++ roots)), sig)
 
 def forsSign (P S : Bytes) (tree keypair : Nat) (indices : List Nat) : Bytes × Bytes :=
