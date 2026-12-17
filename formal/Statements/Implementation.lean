@@ -86,12 +86,18 @@ theorem sign_eq_reviewed (key : SecretKey) (message : Bytes) :
   rw [runner_hashes_eq, reference_hashes_eq]
   exact simulateQ_sign _ _ _
 
+/-- Both leaf schedules give the reviewed public key and the full decoded secret key. -/
+theorem prepareUsing_eq_reviewed (parallel : Bool) (seed : Bytes) (height : Nat) :
+    simulateQ (Forward.forwardOnly Keccak.keccakF1600) (Spec.keygen seed height) =
+      .ok ((Fast.prepareUsing parallel seed height).map id Fast.PreparedKey.toSecretKey) := by
+  rw [Fast.prepareUsing_eq]
+  exact keygen_eq_reviewed seed height
+
 /-- The runner's prepared key decodes to the secret key from reviewed key generation. -/
 theorem prepare_eq_reviewed (seed : Bytes) (height : Nat) :
     simulateQ (Forward.forwardOnly Keccak.keccakF1600) (Spec.keygen seed height) =
-      .ok ((Fast.prepare seed height).map id Fast.PreparedKey.toSecretKey) := by
-  rw [Fast.prepare_eq]
-  exact keygen_eq_reviewed seed height
+      .ok ((Fast.prepare seed height).map id Fast.PreparedKey.toSecretKey) :=
+  prepareUsing_eq_reviewed (height ≥ 18) seed height
 
 /-- The runner signs exactly as the reviewed scheme signs with the decoded key. -/
 theorem prepared_sign_eq_reviewed (key : Fast.PreparedKey) (message : Bytes) :

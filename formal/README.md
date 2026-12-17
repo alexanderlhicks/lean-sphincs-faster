@@ -96,6 +96,11 @@ python3 scripts/check_runners.py --corpus Tests/RunnerCorpus.jsonl --standard-si
 The binaries are `.lake/build/bin/ref` and `.lake/build/bin/fast`. Each accepts one JSON request per
 line and emits one response with an `ok` or `error` field. Hex strings encode bytes. A prepared key
 stays in the process that generated it. `sign` returns `null` when the scheme returns no signature.
+Both fast runners accept `--parallel` for [standard key generation](#parallel-standard-key-generation).
+For example, run `LEAN_NUM_THREADS=8 .lake/build/bin/fast-native --parallel`.
+Standard key generation defaults to serial execution. Automated key generation already
+uses the task pool. The flag leaves signing and verification unchanged.
+
 Both import checks reject `extern` and check every `implemented_by` in project runtime modules.
 The sole permitted override is Lean’s generated constructor index in `Scheme.Core`, whose
 kernel and compiled bodies the guard checks.
@@ -126,8 +131,9 @@ verification order. `python3 scripts/worked_example.py --check` compares the che
 with the runner, and `--trace-output FILE` saves every verification hash input and output.
 
 The checked-in corpus contains the audit's 95 concrete cases. With `--standard-signing`,
-the fast runner also prepares the standard-profile key from the seed in [Tests/Spec.lean](Tests/Spec.lean)
-and signs the corresponding message. Both outputs must match the verification fixture byte for byte.
+the fast runner prepares the standard-profile key from the seed in [Tests/Spec.lean](Tests/Spec.lean)
+both serially and with `--parallel`, then signs the corresponding message in each process.
+Both public keys and signatures must match the verification fixture byte for byte.
 
 The fast runner uses packed Keccak,
 short-block absorption, and WOTS chain values stored in two 64-bit lanes and a 16-bit tail. The
@@ -699,6 +705,46 @@ Use an available core and the leanVM 0.23.0 library built above. Omit `--leanvm`
 alone or pass `--runner PATH` to time an earlier binary. The Lean timings include a JSON
 round trip to a warmed process. The script calls leanVM through its C ABI. These small
 samples are indicative. The native verification benchmark below times Lean without JSON.
+
+### Parallel standard key generation
+
+The standard profile has 1,024 WOTS leaves. With `--parallel`, the
+[key generator](Fast/Signing.lean) schedules 128 tasks, each covering
+one eight-leaf batch. It joins them in index order before building and
+retaining the Merkle levels. The [ordering proof](Proof/Fast/Parallel.lean)
+and [key generation proof](Proof/Fast/Signing.lean) feed into
+[`prepareUsing_eq_reviewed`](Statements/Implementation.lean). For either
+schedule, every seed and every height, the public key and decoded secret
+key, including all retained levels, agree with the reviewed scheme.
+
+On Linux, build the runners as above and run
+
+```sh
+python3 scripts/bench_parallel.py --runs 32
+python3 scripts/bench_parallel.py --runner fast --runs 9 --cores 1 4 8 16 32
+```
+
+The [benchmark](scripts/bench_parallel.py) pins the serial runner to one
+CPU and gives the parallel runner the indicated CPU count and matching
+`LEAN_NUM_THREADS`. Each pair uses the same disposable seed. After a
+warm-up, the two persistent runners alternate order. Times are median
+milliseconds per `prepare` including the JSON round trip. Speedup is the
+median of the paired serial-to-parallel ratios. Outside the timer, the
+script signs with each prepared key, compares both signatures and verifies
+the result. All keys and signatures matched on the shared AVX-512 VM.
+
+| CPUs | Native serial / parallel | Speedup | Portable serial / parallel | Speedup |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 51.35 / 55.61 | 0.91× | 309.42 / 317.83 | 0.96× |
+| 2 | 50.07 / 32.38 | 1.57× | — | — |
+| 4 | 49.63 / 21.14 | 2.35× | 322.20 / 90.18 | 3.64× |
+| 8 | 52.50 / 11.37 | 4.53× | 317.41 / 50.82 | 6.43× |
+| 16 | 51.17 / 7.17 | 7.08× | 322.24 / 31.79 | 10.19× |
+| 32 | 50.51 / 5.83 | 8.94× | 347.69 / 22.06 | 15.98× |
+
+Use the default on one CPU. At four CPUs and above, the parallel runner
+won every pair in both builds. A separate comparison with the previous
+native binary gave 49.95 ms versus 5.37 ms at 32 CPUs over 32 pairs.
 
 ### Verification benchmark
 

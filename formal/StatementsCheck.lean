@@ -103,6 +103,11 @@ example (seed : List UInt8) (height : Nat) :
       .ok ((Fast.prepare seed height).map id Fast.PreparedKey.toSecretKey) :=
   Implementation.prepare_eq_reviewed seed height
 
+example (parallel : Bool) (seed : List UInt8) (height : Nat) :
+    simulateQ (Spec.Forward.forwardOnly Keccak.keccakF1600) (Spec.keygen seed height) =
+      .ok ((Fast.prepareUsing parallel seed height).map id Fast.PreparedKey.toSecretKey) :=
+  Implementation.prepareUsing_eq_reviewed parallel seed height
+
 example (key : Fast.PreparedKey) (message : List UInt8) :
     simulateQ (Spec.Forward.forwardOnly Keccak.keccakF1600) (Spec.sign key.toSecretKey message) =
       .ok (Fast.signPrepared key message) :=

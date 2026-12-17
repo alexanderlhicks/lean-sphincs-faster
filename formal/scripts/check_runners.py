@@ -85,31 +85,32 @@ def python_verification_cases(cases, mutations, seed):
             for request in requests]
 
 
-def check(runner: Path, cases, max_rss_mib, max_startup_ms):
+def check(runner: Path, cases, max_rss_mib, max_startup_ms, *flags):
+    label = " ".join((runner.name, *flags))
     payload = "".join(json.dumps(request) + "\n" for request, _ in cases)
     started = time.monotonic()
     run = subprocess.run(
-        ["/usr/bin/time", "-f", "%M", str(runner)],
+        ["/usr/bin/time", "-f", "%M", str(runner), *flags],
         input=payload, text=True, capture_output=True, check=True,
     )
     elapsed = time.monotonic() - started
     responses = [json.loads(line) for line in run.stdout.splitlines()]
     for idx, (response, (_, expected)) in enumerate(zip(responses, cases, strict=True), start=1):
         if response != {"ok": expected}:
-            raise ValueError(f"{runner.name}: mismatch on case {idx}: {response!r}")
+            raise ValueError(f"{label}: mismatch on case {idx}: {response!r}")
     startup_ms = []
     for _ in range(5):
         start = time.perf_counter_ns()
-        subprocess.run([runner], input=b"", check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([runner, *flags], input=b"", check=True, stdout=subprocess.DEVNULL)
         startup_ms.append((time.perf_counter_ns() - start) / 1e6)
     rss_kib = int(run.stderr.strip())
     median_ms = statistics.median(startup_ms)
-    print(f"{runner.name}: {len(cases)} matches in {elapsed:.2f} s, peak corpus RSS {rss_kib} KiB, "
+    print(f"{label}: {len(cases)} matches in {elapsed:.2f} s, peak corpus RSS {rss_kib} KiB, "
           f"median fresh process startup {median_ms:.2f} ms")
     if max_rss_mib is not None and rss_kib > max_rss_mib * 1024:
-        raise ValueError(f"{runner.name}: peak RSS exceeded {max_rss_mib} MiB")
+        raise ValueError(f"{label}: peak RSS exceeded {max_rss_mib} MiB")
     if max_startup_ms is not None and median_ms > max_startup_ms:
-        raise ValueError(f"{runner.name}: median startup exceeded {max_startup_ms} ms")
+        raise ValueError(f"{label}: median startup exceeded {max_startup_ms} ms")
     return [(request, response["ok"]) for (request, _), response in zip(cases, responses, strict=True)]
 
 
@@ -164,7 +165,7 @@ def main():
                         help="which optimized executable to check")
     parser.add_argument("--fast-only", action="store_true", help="skip the reference runner")
     parser.add_argument("--standard-signing", action="store_true",
-                        help="also reproduce the standard signing vector in RunnerCorpus.jsonl with the fast runner")
+                        help="also reproduce the standard signing vector with serial and parallel preparation")
     parser.add_argument("--cases", type=Path)
     parser.add_argument("--expected", type=Path)
     parser.add_argument("--max-rss-mib", type=float)
@@ -191,7 +192,9 @@ def main():
         check(BIN / "ref", cases, args.max_rss_mib, args.max_startup_ms)
     fast_cases = check(BIN / args.runner, cases, args.max_rss_mib, args.max_startup_ms)
     if args.standard_signing:
-        check(BIN / args.runner, standard_signing_cases(cases), args.max_rss_mib, args.max_startup_ms)
+        signing = standard_signing_cases(cases)
+        for flags in [(), ("--parallel",)]:
+            check(BIN / args.runner, signing, args.max_rss_mib, args.max_startup_ms, *flags)
     if args.python_mutations:
         differential = python_verification_cases(cases, args.python_mutations, args.seed)
         print(f"sphincs.py differential verification with {args.python_mutations} mutations and seed {args.seed}")

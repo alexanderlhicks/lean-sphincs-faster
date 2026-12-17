@@ -53,6 +53,10 @@ an axiom other than `propext`, `Classical.choice` and `Quot.sound`: for instance
 #guard_msgs (whitespace := lax) in
 #print axioms leanSphincs.Implementation.verifyBuffer_eq_reviewed
 
+/-- info: 'leanSphincs.Implementation.prepareUsing_eq_reviewed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms leanSphincs.Implementation.prepareUsing_eq_reviewed
+
 /-- info: 'leanSphincs.Implementation.prepare_eq_reviewed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms leanSphincs.Implementation.prepare_eq_reviewed
