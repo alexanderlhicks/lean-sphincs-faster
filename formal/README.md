@@ -426,8 +426,9 @@ python3 scripts/check_runners.py --runner fast-native --fast-only --corpus Tests
 
 The helper builds `fast`, targets the scalar, four-way and eight-way Keccak
 kernels to the host CPU and links `.lake/build/bin/fast-native` separately.
-The scalar kernel uses the compiler's normal vectorization settings. Only
-the parallel kernels receive aggressive lane vectorization flags.
+Only the parallel kernels receive aggressive lane vectorization flags.
+On AVX-512 hosts the scalar Keccak module requests a 256-bit vector width
+to avoid 512-bit stores when clearing unused output lanes.
 On x86-64 with AVX-512F the helper
 enables `hashsig.eightChains` and raises the inlining threshold for the
 eight-way permutation so eight rounds can share one function body. Other
