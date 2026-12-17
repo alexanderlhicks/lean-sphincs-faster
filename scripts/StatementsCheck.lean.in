@@ -145,6 +145,11 @@ example (pk message signature : List UInt8) :
       (Spec.verify pk message signature) = .ok (Fast.verify pk message signature) :=
   Implementation.verify_eq_reviewed pk message signature
 
+example (pk message : List UInt8) (signature : ByteArray) :
+    simulateQ (Spec.Forward.forwardOnly Keccak.keccakF1600)
+      (Spec.verify pk message signature.data.toList) = .ok (Fast.verifyBuffer pk message signature) :=
+  Implementation.verifyBuffer_eq_reviewed pk message signature
+
 example (pk message signature : List UInt8) :
     Fast.verify pk message signature =
       Id.run (Spec.Gen.verify Implementation.referenceHashes pk message signature) :=

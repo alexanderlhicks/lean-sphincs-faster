@@ -75,13 +75,76 @@ private theorem batches_eq (xs : List Item) :
   | case2 rest h =>
     rw [batches.eq_2 _ _ _ _ h, mapInFours_eq _ _ (batch4_eq header start stop)]
 
+private theorem bucket_perm (bs : Array (List Item)) (x : Item) (i : Nat) (hi : i < bs.size) :
+    (bs.modify i (x :: ·)).toList.flatten.Perm (x :: bs.toList.flatten) := by
+  have h : i < bs.toList.length := by simpa
+  rw [Array.toList_modify, List.modify_eq_take_cons_drop h, List.flatten_append,
+    List.flatten_cons, List.cons_append]
+  have e := List.take_append_drop i bs.toList
+  rw [List.drop_eq_getElem_cons h] at e
+  have ef := congrArg List.flatten e
+  rw [List.flatten_append, List.flatten_cons] at ef
+  rw [← ef]
+  exact List.perm_middle
+
+private theorem group_perm (xs : List Item) : (group start xs).Perm xs := by
+  let put := fun (bs : Array (List Item)) (x : Item) ↦
+    bs.modify (min (start x.2) 15) (x :: ·)
+  have aux (bs : Array (List Item)) (h : bs.size = 16) :
+      (xs.foldl put bs).toList.flatten.Perm (xs ++ bs.toList.flatten) := by
+    induction xs generalizing bs with
+    | nil => simp
+    | cons x xs ih =>
+      rw [List.foldl_cons]
+      apply (ih (put bs x) (by simp [put, h])).trans
+      apply (List.Perm.append_left xs (bucket_perm bs x _ (by omega))).trans
+      exact List.perm_middle
+  simpa [group, put] using aux (Array.replicate 16 []) (by simp)
+
+private theorem scatter_size (out : Array Node) (ys : List Item) :
+    (scatter out ys).size = out.size := by
+  induction ys generalizing out with
+  | nil => rfl
+  | cons x ys ih =>
+    change (scatter (out.setIfInBounds x.2 x.1) ys).size = _
+    rw [ih, Array.size_setIfInBounds]
+
+private theorem scatter_get (out : Array Node) (ys : List Item) (i : Nat) (v : Node)
+    (hi : i < out.size) (hx : (v, i) ∈ ys ∨ out[i]? = some v)
+    (hu : ∀ x ∈ ys, x.2 = i → x.1 = v) :
+    (scatter out ys)[i]? = some v := by
+  induction ys generalizing out with
+  | nil => exact hx.resolve_left (by simp)
+  | cons x ys ih =>
+    apply ih (out.setIfInBounds x.2 x.1) (by simpa) _ (fun y hy ↦ hu y (by simp [hy]))
+    rw [Array.getElem?_setIfInBounds]
+    by_cases h : x.2 = i
+    · exact .inr (by simp [h, hi, hu x (by simp) h])
+    · have ne : (v, i) ≠ x := fun e ↦ h (by rw [← e])
+      simpa [h, ne] using hx
+
 theorem run_eq (xs : List Node) :
     run header start stop xs = xs.zipIdx.map fun x ↦ (single header start stop x).1 := by
   unfold run
   dsimp only
-  rw [batches_eq,
-    SignChains.restore (single header start stop) (fun _ ↦ rfl) xs _ ((List.mergeSort_perm _ _).map _),
-    List.map_map]
+  rw [batches_eq]
+  let f := single header start stop
+  have perm := (group_perm start xs.zipIdx).map f
+  apply List.ext_getElem (by simp [scatter_size])
+  intro i hi hj
+  rw [List.getElem_map]
+  apply Option.some.inj
+  rw [← List.getElem?_eq_getElem hi, Array.getElem?_toList]
+  have h : i < xs.length := by simpa using hj
+  have hm : (xs[i], i) ∈ xs.zipIdx := List.mem_zipIdx_iff_getElem?.mpr (by simp)
+  rw [List.getElem_zipIdx, Nat.zero_add]
+  apply scatter_get _ _ _ _ (by simpa) (.inl (perm.symm.subset (List.mem_map_of_mem hm)))
+  intro x hx he
+  obtain ⟨⟨a, j⟩, ha, rfl⟩ := List.mem_map.mp (perm.subset hx)
+  change j = i at he
+  subst j
+  rw [List.mem_zipIdx_iff_getElem?, List.getElem?_eq_getElem h] at ha
+  rw [Option.some.inj ha]
   rfl
 
 end leanSphincs.Fast.Recover

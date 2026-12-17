@@ -59,11 +59,19 @@ def batches : List Item → List Item
       ys.hi.a :: ys.hi.b :: ys.hi.c :: ys.hi.d :: batches rest
   | rest => mapInFours (single header start stop) (batch4 header start stop) rest
 
-/-- Group nearby starts to reduce work on inactive lanes. Sorting the addressed
-endpoints by chain index restores the order required for compression. -/
+/-- The starting digits are nibbles. Clamp only the bucket index, keeping
+the original start for the chain calculation even for larger inputs. -/
+def group (xs : List Item) : List Item :=
+  let buckets := xs.foldl (fun (bs : Array (List Item)) x ↦
+    bs.modify (min (start x.2) 15) (x :: ·)) (Array.replicate 16 [])
+  buckets.toList.flatten
+
+/-- Each endpoint still carries its unique original index. -/
+def scatter (out : Array Node) (ends : List Item) : Array Node :=
+  ends.foldl (fun a x ↦ a.setIfInBounds x.2 x.1) out
+
 def run (values : List Node) : List Node :=
-  let sorted := values.zipIdx.mergeSort fun x y ↦ start x.2 ≤ start y.2
-  let ends := batches header start stop sorted
-  (ends.mergeSort fun x y ↦ x.2 ≤ y.2).map Prod.fst
+  let ends := batches header start stop (group start values.zipIdx)
+  (scatter values.toArray ends).toList
 
 end leanSphincs.Fast.Recover
