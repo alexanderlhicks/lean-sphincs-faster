@@ -78,7 +78,7 @@ private def samplePhases (input : Case) : IO (Array Nat) := do
     let some pk := ViewVerify.wotsRoot P layer tree leaf node (rest.take (4 + V * N)) |
       throw (IO.userError "benchmark signature rejected at WOTS")
     let middle ← IO.monoNanosNow
-    let header := singleInit (treePrefix P layer tree TREE 0).toArray
+    let header := verifyHeader P layer tree TREE 0
     let afterWots := rest.drop (4 + V * N)
     let height := LAYERS.getD layer 0
     node := ViewVerify.climbPath header 0 leaf pk (afterWots.take (height*N))
@@ -391,9 +391,28 @@ private def benchWots : IO Unit := do
   let us := fun (xs : Array Nat) ↦ (xs.qsort (· < ·))[xs.size / 2]!.toFloat / 1000
   IO.println s!"WOTS ({trials} trials over 96 messages): counter {us search} µs, scalar values {us scalar} µs, batched values {us packed} µs"
 
+/-- Compare all address lanes and the encoding hash, including truncation
+of oversized address fields and the fallback for unusual input lengths. -/
+private def checkHeaders : IO Unit := do
+  let message : Fast.Node := ⟨0x0123456789abcdef, 0xfedcba9876543210, 0x80ff⟩
+  for size in [N - 1, N, N + 1] do
+    let P := (List.range size).map fun i ↦ (31 * i + 127).toUInt8
+    for tree in [0, 257, 2^24, 2^63, 0x0123456789abcdef, 2^64 + 31] do
+      let leaf := 2^32 + 0x89abcdef
+      for kind in [CHAIN, WOTS_PK, TREE, FORS_TREE, FORS_ROOTS, ENCODING] do
+        let actual := verifyHeader P 2 tree kind leaf
+        let expected := singleInit (treePrefix P 2 tree kind leaf).toArray
+        unless unpack actual == unpack expected do
+          throw (IO.userError s!"address mismatch for tree {tree}, kind {kind}, seed size {size}")
+      for counter in [[], [1, 2, 3], [0, 0, 0, 0], [255, 128, 1, 0], [1, 2, 3, 4, 5]] do
+        let actual := ViewVerify.wotsDigits P 2 tree leaf message counter
+        let expected := Fast.digits P 2 tree leaf (Fast.writeNode message) counter
+        unless actual == expected do throw (IO.userError "WOTS encoding hash mismatch")
+
 /-- Compare every addressed endpoint, including partial batches, inactive
 lanes, tied starts and missing digits. Exercise both kernels on every host. -/
 private def benchRecovery : IO Unit := do
+  checkHeaders
   let header := Fast.chainHeader ((List.range N).map Nat.toUInt8) 2 257 31
   let nodes : List Fast.Node := (List.range (V + 8)).map fun i ↦
     ⟨i.toUInt64 * 0x123456789abcdef, (131 * i + 71).toUInt64, (17 * i + 5).toUInt16⟩

@@ -59,16 +59,50 @@ private theorem readNodes_eq (sig : Span) :
 termination_by sig.size
 decreasing_by simp only [Span.drop, N]; omega
 
+set_option maxHeartbeats 600000 in
+private theorem encodingBlock_eq (head value : Bytes) (a b c d : UInt8)
+    (hh : head.length = 40) (hv : value.length = 18) :
+    encodingBlock (Leaf8.readHeader head) (readNode value) a b c d =
+      sparseInit (head ++ value ++ [a, b, c, d]) := by
+  have hout (i : Nat) (hi : 18 ≤ i) : value[i]? = none :=
+    List.getElem?_eq_none (by omega)
+  simp only [encodingBlock, Leaf8.readHeader, popWord_eq, readNode, sparseInit,
+    loadBlock, readWord, List.push_toArray, List.size_toArray, byte_list,
+    List.getElem?_drop, List.getElem?_append, List.length_append, hh, hv]
+  simp (disch := decide) [hout, UInt64.or_assoc, Keccak.padFirst]
+  rw [UInt64.mod_eq_of_lt (byte_shift8_lt _)]
+  rfl
+
+private theorem wotsDigits_eq (P : Bytes) (layer tree leaf : Nat) (message : Node) (counter : Bytes) :
+    wotsDigits P layer tree leaf message counter =
+      digits P layer tree leaf (writeNode message) counter := by
+  unfold wotsDigits
+  split
+  · rename_i a b c d
+    split
+    · rename_i hp
+      have hh : (P ++ adrs layer tree ENCODING leaf).length = 40 := by
+        simp [adrs, hp, N, be_length]
+      have hs : (P ++ adrs layer tree ENCODING leaf ++ writeNode message ++ [a,b,c,d]).length < 128 := by
+        rw [List.length_append, List.length_append, hh, writeNode_length]
+        simp [N]
+      have h := encodingBlock_eq _ _ a b c d hh (writeNode_length message)
+      rw [readNode_writeNode] at h
+      dsimp only
+      rw [verifyHeader_pk _ _ _ _ _ hp, h, digits, keccak256Short, ite_eq_left hs]
+    · rfl
+  · rfl
+
 private theorem wotsRoot_eq (P : Bytes) (layer tree leaf : Nat) (message : Node) (sig : Span)
     (hP : P.length = N) (hs : sig.size = 4 + V * N) :
     (wotsRoot P layer tree leaf message sig).map writeNode =
       Gen.wotsPkFromSig hashes P layer tree leaf (writeNode message) sig.toBytes := by
   unfold wotsRoot Gen.wotsPkFromSig
-  rw [Span.take_toBytes, digits_eq, readNodes_eq]
-  change (if _ then none else some (VerifyCompression.wots _ _ _)).map writeNode = (if _ then none else _)
+  rw [wotsDigits_eq, Span.take_toBytes, digits_eq, readNodes_eq, verifyHeader_eq, ← chainHead, ← chainHeader]
+  change (if _ then none else some (VerifyCompression.wotsAt _ _ _ _ _)).map writeNode = (if _ then none else _)
   split
   · rfl
-  · rw [Option.map_some, VerifyCompression.wots_eq, compress_eq, List.flatMap_def, recoverNodes_eq]
+  · rw [Option.map_some, VerifyCompression.wotsAt_eq, compress_eq, List.flatMap_def, recoverNodes_eq]
     change some (Gen.th hashes P (adrs layer tree WOTS_PK leaf) _) =
       some (Gen.th hashes P (adrs layer tree WOTS_PK leaf) (List.flatten (List.mapM (m := Id) _ _)))
     rw [mapM_id]
@@ -213,7 +247,7 @@ private theorem forsRoot_eq (P : Bytes) (tree keypair : Nat) (indices : List Nat
     Gen.forsPkFromSig hashes P tree keypair indices sig.toBytes := by
   unfold forsRoot Gen.forsPkFromSig
   dsimp only
-  rw [VerifyCompression.fors_eq, compress_eq, List.flatMap_def, openingRoots_eq]
+  rw [verifyHeader_eq, VerifyCompression.forsAt_eq, compress_eq, List.flatMap_def, openingRoots_eq]
   change Gen.th hashes P (adrs 0 tree FORS_ROOTS keypair) _ =
     Gen.th hashes P (adrs 0 tree FORS_ROOTS keypair) (List.flatten (List.mapM (m := Id) _ _))
   rw [mapM_id]
@@ -267,7 +301,7 @@ private theorem layerRoot_eq (P : Bytes) (index layer : Nat) (message : Node) (s
   | none => rfl
   | some node =>
     change some (writeNode (climbPath _ 0 _ node _)) = some (Gen.climb (F := Id) _ (writeNode node) _ _)
-    rw [climbPath_eq, climb_eq P layer tree TREE 0 leaf node _ _ height hP (by
+    rw [verifyHeader_eq, climbPath_eq, climb_eq P layer tree TREE 0 leaf node _ _ height hP (by
       change sig.size - (4 + V * N) = height * N
       omega), Span.drop_toBytes]
     rfl

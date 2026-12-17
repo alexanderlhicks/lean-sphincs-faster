@@ -19,12 +19,31 @@ def readNodes (sig : Span) : List Node :=
 termination_by sig.size
 decreasing_by simp only [Span.drop, N]; omega
 
+/-- The encoding hash ends with the message's last two bytes, the
+four counter bytes in signature order and the first padding byte. -/
+def encodingBlock (header : Packed) (value : Node) (a b c d : UInt8) : Packed :=
+  { header with
+    a05 := value.lo
+    a06 := value.mid
+    a07 := value.hi.toUInt64 ||| (a.toUInt64 <<< 16) ||| (b.toUInt64 <<< 24) |||
+      (c.toUInt64 <<< 32) ||| (d.toUInt64 <<< 40) ||| 0x1000000000000
+    a16 := 0x8000000000000000 }
+
+def wotsDigits (P : Bytes) (layer tree leaf : Nat) (message : Node) (counter : Bytes) : List Nat :=
+  match counter with
+  | [a, b, c, d] =>
+    if P.length = N then
+      let header := verifyHeader P layer tree ENCODING leaf
+      digestDigits (packedDigest (permute (encodingBlock header message a b c d)))
+    else digits P layer tree leaf (writeNode message) counter
+  | _ => digits P layer tree leaf (writeNode message) counter
+
 def wotsRoot (P : Bytes) (layer tree leaf : Nat) (message : Node) (sig : Span) : Option Node := do
-  let digits := Fast.digits P layer tree leaf (writeNode message) (sig.take 4).toBytes
+  let digits := wotsDigits P layer tree leaf message (sig.take 4).toBytes
   if digits.sum ≠ T then none else
-    let header := chainHeader P layer tree leaf
+    let header := verifyHeader P layer tree CHAIN leaf
     let nodes := readNodes (sig.drop 4)
-    some (VerifyCompression.wots P (adrs layer tree WOTS_PK leaf) (recoverNodes header digits nodes))
+    some (VerifyCompression.wotsAt P layer tree leaf (recoverNodes header digits nodes))
 
 def climb (header : Packed) (nodeIndex : Nat → Nat → Nat) (leaf : Nat) (node : Node) (path : List Span) : Node :=
   path.zipIdx.foldl (fun node (sibling, z) ↦
@@ -76,10 +95,10 @@ def openingRoots (header : Packed) : List Opening → List Node
   | rest => rest.map (openingRoot header)
 
 def forsRoot (P : Bytes) (tree keypair : Nat) (indices : List Nat) (sig : Span) : Node :=
-  let header := singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray
+  let header := verifyHeader P 0 tree FORS_TREE keypair
   let openings := (indices.zip (sig.chunks ((A + 1) * N))).zipIdx
   let roots := openingRoots header openings
-  VerifyCompression.fors P (adrs 0 tree FORS_ROOTS keypair) roots
+  VerifyCompression.forsAt P tree keypair roots
 
 /-- Consume the path in order, updating the child index at each level.
 The next index is also the address of the parent being computed. -/
@@ -96,7 +115,7 @@ decreasing_by simp only [Span.drop, N]; omega
 def layerRoot (P : Bytes) (index layer : Nat) (message : Node) (sig : Span) : Option Node := do
   let (tree, leaf) := position index layer
   let pk ← wotsRoot P layer tree leaf message (sig.take (4 + V * N))
-  let header := singleInit (treePrefix P layer tree TREE 0).toArray
+  let header := verifyHeader P layer tree TREE 0
   some (climbPath header 0 leaf pk (sig.drop (4 + V * N)))
 
 def rootMatches (node : Node) (expected : Bytes) : Bool :=

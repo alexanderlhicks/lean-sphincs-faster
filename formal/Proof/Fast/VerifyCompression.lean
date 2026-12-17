@@ -2,6 +2,7 @@ module
 
 public import Fast.VerifyCompression
 public import Proof.Fast.LeafBatch
+public import Proof.Fast.VerifyHeader
 
 @[expose] public section
 
@@ -56,6 +57,27 @@ theorem fors_eq (P addr : Bytes) (roots : List Node) :
     obtain ⟨b, r, rfl, hb⟩ := group 0 r ha
     rw [List.eq_nil_of_length_eq_zero hb]
     rfl
+  · rfl
+
+theorem wotsAt_eq (P : Bytes) (layer tree leaf : Nat) (ends : List Node) :
+    wotsAt P layer tree leaf ends = compress P (adrs layer tree WOTS_PK leaf) ends := by
+  unfold wotsAt
+  split
+  · rename_i h
+    have hh : (P ++ adrs layer tree WOTS_PK leaf).length = 40 := by simp [h.1, adrs, be_length, N]
+    rw [verifyHeader_pk P layer tree WOTS_PK leaf h.1]
+    conv => rhs; rw [← wots_eq]
+    simp only [wots, hh, h.2, and_self, ↓reduceIte]
+  · rfl
+
+theorem forsAt_eq (P : Bytes) (tree keypair : Nat) (roots : List Node) :
+    forsAt P tree keypair roots = compress P (adrs 0 tree FORS_ROOTS keypair) roots := by
+  unfold forsAt
+  split
+  · rename_i h
+    have hh : (P ++ adrs 0 tree FORS_ROOTS keypair).length = 40 := by simp [h.1, adrs, be_length, N]
+    rw [verifyHeader_pk P 0 tree FORS_ROOTS keypair h.1, ← fors_eq P _ roots]
+    simp only [fors, hh, h.2, and_self, ↓reduceIte]
   · rfl
 
 end leanSphincs.Fast.VerifyCompression

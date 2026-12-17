@@ -45,6 +45,14 @@ theorem chainDataByte (head value : Bytes) (step : Nat) (hlen : head.length = 36
   · have hi : ¬ i < 36 := by omega
     simp [hi]
 
+theorem byte_shift8_lt (x : UInt8) : (x.toUInt64 <<< (8 : UInt64)) < (65536 : UInt64) := by
+  change (x.toUInt64 <<< (8 : UInt64)).toNat < (65536 : UInt64).toNat
+  have hx := x.toNat_lt
+  simp only [UInt64.toNat_shiftLeft, UInt8.toNat_toUInt64]
+  change (x.toNat <<< 8) % 2 ^ 64 < 65536
+  rw [Nat.shiftLeft_eq]
+  omega
+
 theorem chainBlock_eq (head value : Bytes) (step : Nat)
     (hh : head.length = 36) (hv : value.length = 18) :
     chainBlock (singleInit head.toArray) step (readNode value) =
@@ -53,14 +61,7 @@ theorem chainBlock_eq (head value : Bytes) (step : Nat)
   have hp := padSingle_byte (head ++ be 4 step ++ value) (by omega)
   simp only [chainBlock, readNode, singleInit, loadBlock, readWord, hp, hd, chainDataByte _ _ _ hh]
   simp [byte_outside, hh, hv, Chain18.counterLane_eq, UInt64.or_assoc, be4_bytes, byte_list]
-  have fits (x : UInt8) : (x.toUInt64 <<< (8 : UInt64)) < (65536 : UInt64) := by
-    change (x.toUInt64 <<< (8 : UInt64)).toNat < (65536 : UInt64).toNat
-    have hx := x.toNat_lt
-    simp only [UInt64.toNat_shiftLeft, UInt8.toNat_toUInt64]
-    change (x.toNat <<< 8) % 2 ^ 64 < 65536
-    rw [Nat.shiftLeft_eq]
-    omega
-  rw [UInt64.mod_eq_of_lt (fits _)]
+  rw [UInt64.mod_eq_of_lt (byte_shift8_lt _)]
 
 theorem upperByte (x : UInt64) : (x.toUInt16 >>> 8).toUInt8 = (x >>> 8).toUInt8 := by
   apply UInt8.eq_of_toBitVec_eq
