@@ -27,23 +27,31 @@ def PreparedKey.ofSecretKey (key : SecretKey) : PreparedKey :=
 def PreparedKey.toSecretKey (key : PreparedKey) : SecretKey :=
   ⟨key.S, key.P, key.prf, key.root, key.b, key.kept.toList.map Array.toList, key.surrogates⟩
 
+/-- One eight-way leaf batch per standard task. Keep the larger chunks
+for the automated profile to bound scheduling overhead. -/
+def wotsChunkSize (height : Nat) : Nat :=
+  if height = Profile.standard.b then 8 else 4096
+
 def wotsLevels (P S : Bytes) (layer tree height : Nat) (parallel : Bool) : List (Array Node) :=
   let derive := LeafBatch.generateTree P S layer tree
   let indices := List.range (2 ^ height)
-  let leaves := if parallel then parallelChunks derive indices 4096 else derive indices
+  let leaves := if parallel then parallelChunks derive indices (wotsChunkSize height) else derive indices
   merkleNodes (treeParentLevel P layer tree) height leaves.toArray
 
-def prepare (seed : Bytes) (height : Nat) : Bytes × PreparedKey := Id.run do
+def prepareUsing (parallel : Bool) (seed : Bytes) (height : Nat) : Bytes × PreparedKey := Id.run do
   let material ← hashes.shake256 (TAG ++ List.replicate 6 0 ++ be 1 height ++ adrs 0 0 KEYS ++ seed) (N + 32)
   let P := material.take N
   let prf := material.drop N
-  let levels := wotsLevels P seed 2 0 height (height ≥ 18)
+  let levels := wotsLevels P seed 2 0 height parallel
   let surrogates ← if height < 18 then Gen.secrets hashes P seed (18 - height) (adrs 2 0 SURROGATE)
     else pure []
   let root ← surrogates.zipIdx.foldlM (fun root (surrogate, i) ↦
     Gen.treeNode hashes P 2 0 (height + i + 1) 0 (root ++ surrogate)) (nodeAt levels height 0)
   let kept := (levels.map fun level ↦ level.map writeNode).toArray
   return (P ++ root, ⟨seed, P, prf, root, height, kept, surrogates⟩)
+
+def prepare (seed : Bytes) (height : Nat) : Bytes × PreparedKey :=
+  prepareUsing (height ≥ 18) seed height
 
 def forsParentLevel (header : Packed) (c z : Nat) : ParentLevel :=
   ⟨withHeight header z, c * 2 ^ (A - z)⟩

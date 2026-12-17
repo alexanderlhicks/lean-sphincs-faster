@@ -31,7 +31,7 @@ private theorem wotsLevels_eq (P S : Bytes) (layer tree height : Nat) (parallel 
   rw [funext (LeafBatch.generateTree_eq P S layer tree),
     show LeafBatch.generate P S layer tree = List.map (wotsPkNode P S layer tree) from
     funext (LeafBatch.generate_eq P S layer tree)]
-  have h := parallelMap_eq (wotsPkNode P S layer tree) (List.range (2 ^ height)) 4096
+  have h := parallelMap_eq (wotsPkNode P S layer tree) (List.range (2 ^ height)) (wotsChunkSize height)
   unfold parallelMap at h
   dsimp only
   rw [h, ite_self]
@@ -43,9 +43,10 @@ private theorem shake_length (data : Bytes) (length : Nat) :
   exact Vector.length_toList
 
 attribute [local irreducible] wotsLevels Gen.merkle Gen.secrets Gen.wotsPk in
-theorem prepare_eq (seed : Bytes) (height : Nat) :
-    (prepare seed height).map id PreparedKey.toSecretKey = Id.run (Gen.keygen hashes seed height) := by
-  unfold prepare Gen.keygen
+theorem prepareUsing_eq (parallel : Bool) (seed : Bytes) (height : Nat) :
+    (prepareUsing parallel seed height).map id PreparedKey.toSecretKey =
+      Id.run (Gen.keygen hashes seed height) := by
+  unfold prepareUsing Gen.keygen
   simp only [Bind.bind, Pure.pure, Id.run, mapM_id]
   have hs := shake_length (TAG ++ List.replicate 6 0 ++ be 1 height ++ adrs 0 0 KEYS ++ seed) (N + 32)
   generalize hashes.shake256 (TAG ++ List.replicate 6 0 ++ be 1 height ++ adrs 0 0 KEYS ++ seed) (N + 32) = material at hs ⊢
@@ -56,10 +57,14 @@ theorem prepare_eq (seed : Bytes) (height : Nat) :
     change material.length = N + 32 at hs
     rw [hs]
     omega
-  rw [← wotsLevels_eq P seed 2 0 height (height ≥ 18) hP]
+  rw [← wotsLevels_eq P seed 2 0 height parallel hP]
   by_cases hh : height < 18 <;>
     simp only [hh, ↓reduceIte, Prod.map, id, PreparedKey.toSecretKey, nodeAt_eq, writeLevels,
       List.map_map, Array.toList_map, Function.comp_def] <;> rfl
+
+theorem prepare_eq (seed : Bytes) (height : Nat) :
+    (prepare seed height).map id PreparedKey.toSecretKey = Id.run (Gen.keygen hashes seed height) :=
+  prepareUsing_eq (height ≥ 18) seed height
 
 private theorem forsLevels_eq (P : Bytes) (tree keypair c : Nat) (xs : List Node)
     (hP : P.length = N) :
