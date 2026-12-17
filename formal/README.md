@@ -437,6 +437,45 @@ pairs of rounds separate. The choice is fixed at build time. The native
 binaries on the test host used 256-bit and 512-bit vector rotates and
 ternary logic. Rebuild on each target machine and after source changes.
 
+### AVX-512 register use in eight-way Keccak
+
+The [native builder](vendor/hashsig-tools/python/hashsig_tools/native.py)
+uses an LLVM SLP recursion limit of 20 and
+`-greedy-reverse-local-assignment` only for the fused AVX-512
+[`Eight` module](vendor/hashsig-tools/HashSigTools/Fast/Eight.lean).
+SLP groups scalar operations into vector instructions. With Lean 4.36.0
+on the test host, depth 20 kept all 232 fixed rotations in
+`Eight.eightRounds` at 512 bits. Giving shorter live ranges priority
+during register allocation then reduced spills. The allocator change
+alone gave no clear speedup.
+
+GNU `objdump -d -Mintel` showed 239 instructions referencing
+`ZMMWORD PTR [rsp` in the previous function and 141 in the new one.
+These are static counts across all branches, including allocation paths.
+The Lean definitions and proofs are unchanged. The proofs cover the
+permutation, while the tests check the compiled code.
+
+The following measurements compare HashSigTools `15b873a` with
+`64dd4af` on a shared AVX-512 VM. Times are medians across runs.
+Savings are the median percentage reduction within matched pairs, so
+they can differ from the ratio of the two medians.
+
+| Operation | Previous | Current | Paired savings | Current faster |
+| --- | ---: | ---: | ---: | ---: |
+| Standard key preparation | 54.80 ms | 50.83 ms | 6.10% | 44/48 |
+| Signing | 15.33 ms | 14.64 ms | 4.03% | 32/48 |
+| Eight-way WOTS recovery | 28.81 µs | 27.54 µs | 4.01% | 29/32 |
+| Buffered verification | 219.5 µs | 211.5 µs | 4.39% | 32/48 |
+
+We alternated warmed JSON runners on CPUs 10, 12, 13 and 14 for 12
+pairs per core after warm-up. Each runner prepared the standard key
+from the zero seed and signed messages with first byte 0–47 followed
+by bytes 1–35. All paired outputs matched. The recovery benchmark used
+`--recovery` on the same cores. For verification, each pair compared the
+same valid case from `Tests/RunnerCorpus.jsonl` in two `--check` runs,
+one per binary. We ran both orders on CPUs 10, 13, 16 and 25. Neither
+of these two benchmarks includes JSON processing in the timed region.
+
 ### Scalar Keccak and address packing
 
 The portable and native builds share the same four-round scalar function.
