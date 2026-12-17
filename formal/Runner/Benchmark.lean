@@ -58,8 +58,9 @@ private def chainBaseline : IO Nat := do
 /-- Time the same recovery routines used by the verifier, with clocks at phase boundaries. -/
 private def samplePhases (input : Case) : IO (Array Nat) := do
   let t0 ← IO.monoNanosNow
-  unless input.signature.length = SIG do throw (IO.userError "bad signature size")
-  let sig := Span.ofBytes input.signature
+  let buffer := Fast.signatureBuffer input.signature
+  unless buffer.size = SIG do throw (IO.userError "bad signature size")
+  let sig : Span := ⟨buffer, 0, buffer.size, by simp⟩
   let P := input.pk.take N
   let root := input.pk.drop N
   let t1 ← IO.monoNanosNow
@@ -256,7 +257,20 @@ private def checkNodeReads : IO Unit := do
       unless writeNode view.node == writeNode (readNode view.toBytes) do
         throw (IO.userError s!"node mismatch at offset {start}, length {size}")
 
+/-- Check each remainder of the unrolled copy loop, including oversized
+inputs whose suffix must never turn them into a valid-length signature. -/
+private def checkSignatureBuffer : IO Unit := do
+  let bytes := (List.range (2 * SIG)).map fun i ↦ (i * 43 + 17).toUInt8
+  let sizes := List.range 9 ++ List.range' (SIG - 16) 33 ++ [2 * SIG]
+  for size in sizes do
+    let xs := bytes.take size
+    let buf := Fast.signatureBuffer xs
+    unless buf.size ≤ SIG + 8 && buf.data.toList == xs.take buf.size &&
+        (if size ≤ SIG then buf.size == size else buf.size > SIG) do
+      throw (IO.userError s!"signature copy mismatch at length {size}")
+
 private def benchFors : IO Unit := do
+  checkSignatureBuffer
   checkNodeReads
   checkForsStreams
   let P := (List.range N).map Nat.toUInt8
@@ -450,7 +464,9 @@ def main (args : List String) : IO Unit := do
     let current ← IO.mkRef input
     let singleBlock ← median current (fun pk msg sig ↦ Id.run (Spec.Gen.verify Fast.hashes pk msg sig)) 60
     let fast ← median current Fast.verify 60
-    IO.println s!"valid case {i}: single-block {singleBlock / 1000} μs, fast {fast / 1000} μs"
+    let buffer := input.signature.toByteArray
+    let buffered ← median current (fun pk msg _ ↦ Fast.verifyBuffer pk msg buffer) 60
+    IO.println s!"valid case {i}: single-block {singleBlock / 1000} μs, fast {fast / 1000} μs, buffered {buffered / 1000} μs"
     IO.println s!"  difference from scalar baseline: {(fast.toFloat - baseline.toFloat) / 1000000} ms"
     let stages ← phaseMedians current
     IO.println s!"  phase medians (μs): buffer {stages[0]!}, digest {stages[1]!}, FORS {stages[2]!}, WOTS {stages[3]!}, climbs {stages[4]!}, root {stages[5]!}"

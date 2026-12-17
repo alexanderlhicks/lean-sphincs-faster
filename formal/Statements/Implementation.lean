@@ -137,4 +137,12 @@ theorem verify_eq_reviewed (pk m sig : Bytes) :
   rw [verify_eq, reference_hashes_eq]
   exact simulateQ_verify _ _ _ _
 
+/-- The buffer entry point verifies the exact bytes in the supplied array. -/
+theorem verifyBuffer_eq_reviewed (pk m : Bytes) (sig : ByteArray) :
+    simulateQ (Forward.forwardOnly Keccak.keccakF1600)
+      (Spec.verify pk m sig.data.toList) =
+    .ok (Fast.verifyBuffer pk m sig) := by
+  rw [Fast.verifyBuffer_eq, runner_hashes_eq, reference_hashes_eq]
+  exact simulateQ_verify _ _ _ _
+
 end leanSphincs.Implementation

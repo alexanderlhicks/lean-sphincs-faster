@@ -36,7 +36,9 @@ the reference.
 
 [`Implementation.verify_eq_reviewed`](Statements/Implementation.lean) proves that the fast Lean
 verifier agrees on every public key, message and signature with the oracle specification interpreted
-over Keccak-f[1600]. The forward interpreter accepts any forward state function. The forward-only
+over Keccak-f[1600]. [`Implementation.verifyBuffer_eq_reviewed`](Statements/Implementation.lean)
+proves the same result for a signature supplied as a `ByteArray`.
+The forward interpreter accepts any forward state function. The forward-only
 query theorems for key generation, signing and verification are stated separately in `StatementsCheck.lean`.
 That file also pins the results of concrete key generation, signing, Keccak-256 and SHAKE256
 against the reviewed oracle computations evaluated over Keccak-f[1600].
@@ -249,15 +251,28 @@ and counts, including zero.
 The proof covers the Lean definitions. Lean's compiler and LLVM generate the
 machine instructions and remain part of the trusted toolchain.
 
+[Fast.verify](Fast/Verify.lean) copies the signature list into a byte buffer
+in one pass. Every eight bytes it checks whether the buffer already exceeds
+the signature length. The driver checks the exact length before reading any
+opening. The [copy proof](Proof/Fast/Verify.lean) shows that the copy either
+preserves the whole list or leaves an oversized buffer for an oversized
+input. Call `Fast.verifyBuffer pk message signature` to reuse an existing
+`ByteArray` without copying the signature. Both entry points have
+[equivalence proofs](Statements/Implementation.lean) against the reviewed
+verifier on arbitrary inputs.
+
 The verifier reads the 36 WOTS digits from the first three digest lanes.
-On AVX-512, [eight-way recovery](Fast/Recover.lean) sorts the chains by
-starting digit, keeping each original chain index for the hash address.
+On AVX-512, [eight-way recovery](Fast/Recover.lean) places each chain in
+one of 16 lists by starting digit. It retains the original index for the
+hash address. Values above 15 go in the final list with their start intact.
 Each layer runs four batches of eight and one batch of four. An eight-way
 batch starts at the smallest digit in the batch and keeps the Keccak
 states interleaved. At each step a word mask selects the signature value
 for lanes that have yet to start, including those starting at that step.
 The final selection preserves a signature value with digit 15, which
-requires no hashing. Sorting by index restores the order for compression.
+requires no hashing. Each endpoint goes directly into its original slot
+in an array. The proof shows that grouping preserves every chain and that
+each index receives exactly its scalar endpoint, independent of ties.
 
 The [portable path](vendor/hashsig-tools/HashSigTools/Fast/Chains.lean)
 groups chains by the top two bits of the digit. It advances longer chains
@@ -656,7 +671,10 @@ Use `lake build benchVerify` and `.lake/build/bin/benchVerify` for the portable 
 The benchmark warms each valid signature, reports the median of 60 full verifications, and
 times the signature buffer, digest, FORS, WOTS, hypertree climbs, and root comparison separately.
 The phase clocks instrument the same recovery functions as the fast runner. The
-single-block column times the reference algorithm with fast hashes.
+single-block column times the reference algorithm with fast hashes. The
+`fast` column includes copying the input list. The `buffered` column times
+`Fast.verifyBuffer` with the signature array prepared before timing. The
+`--check` budget still applies to the full list path.
 
 To compare both WOTS schedules directly, run the following after building both binaries.
 
@@ -668,8 +686,8 @@ taskset -c 11 .lake/build/bin/benchVerify-native --recovery
 This check compares ordered endpoints with scalar recovery for lengths 0–44,
 tied starts, missing digits and out-of-range digits. It then alternates the
 two schedules for 100 timed rounds after warmup. Each round covers one layer
-of 36 chains with 200 steps in total. Eight-way recovery took 25–31% less
-time on four pinned cores in the AVX-512 build. Four-way recovery won on
+of 36 chains with 200 steps in total. Before the grouping change below, eight-way
+recovery took 25–31% less time on four pinned cores in the AVX-512 build. Four-way recovery won on
 all four cores in the portable build. CI runs both checks without a timing
 threshold.
 
@@ -680,18 +698,18 @@ reductions were 32.4% and 14.1% respectively.
 
 #### FORS traversal and node reads
 
-The following comparison keeps the WOTS schedule fixed within each build.
+This earlier comparison kept the WOTS schedule fixed within each build.
 The previous verifier built lists of sibling spans and climbed four FORS
-paths at a time. The current verifier reads siblings by offset, walks eight
-paths together and checks bounds once per node.
+paths at a time. The revised verifier read siblings by offset, walked eight
+paths together and checked bounds once per node.
 
 | Verifier | Full verification (µs) | FORS (µs) | Paired reduction in full time | Paired reduction in FORS time |
 | --- | ---: | ---: | ---: | ---: |
 | Previous native | 530.5 | 155.0 | — | — |
-| Current native | 424.0 | 63.0 | 19.9% | 58.5% |
+| After FORS changes, native | 424.0 | 63.0 | 19.9% | 58.5% |
 | leanVM 0.23.0 | 578.2 | — | — | — |
 | Previous portable | 888.0 | 232.5 | — | — |
-| Current portable | 796.0 | 148.0 | 11.0% | 35.9% |
+| After FORS changes, portable | 796.0 | 148.0 | 11.0% | 35.9% |
 
 We rotated the two native builds and leanVM over six rounds on each of
 CPUs 4, 16, 22 and 25 on a shared AVX-512 host. The two portable builds
@@ -714,6 +732,32 @@ The `--fors` checks in both builds also test the verifier. They compare
 the node reader with the list reader for 18 starting offsets and lengths
 0–19, check recovery of 0–16 openings against scalar climbs, and recover
 the root of each of 41 signed FORS samples outside the signing timers.
+They also check the signature copy on 43 lengths, including every tail
+length and inputs up to twice the expected size.
+
+#### Single-pass input and WOTS grouping
+
+We repeated the comparison above with the FORS changes in both builds.
+The earlier build counted the signature bytes before copying them and
+used two merge sorts for eight-way WOTS recovery. Both new builds use
+the single-pass copy. Only the native AVX-512 build uses the 16 groups
+and direct endpoint writes. Portable WOTS recovery still runs four ways.
+
+| Run | Previous Lean (µs) | Lean list (µs) | Lean buffer (µs) | leanVM (µs) | Paired reduction for Lean list |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Native during build | 451.0 | 374.5 | 328.0 | 625.7 | 16.4% |
+| Native after build | 430.0 | 360.5 | 315.0 | 588.6 | 15.4% |
+| Portable | 871.0 | 831.0 | 802.5 | — | 5.2% |
+
+Each native run used the same six signatures, four pinned CPUs and six
+rounds per CPU. We reversed the rotation for the second run. Across all
+288 paired native measurements, the list verifier took 15.6% less time
+than the prior build. The buffer preparation phase fell from 61 to 36 µs
+and WOTS from 223.5 to 180 µs. Passing an existing byte array saved another
+11.0% relative to the list entry point. The portable comparison used 72
+pairs and varied more by core. The two Lean entry points ran in the same
+process with the list timed first. As above, the leanVM numbers include
+the Python C ABI call and exclude input preparation.
 
 ### Automated key generation
 
