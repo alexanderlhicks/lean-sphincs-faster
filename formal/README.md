@@ -676,6 +676,43 @@ single-block column times the reference algorithm with fast hashes. The
 `Fast.verifyBuffer` with the signature array prepared before timing. The
 `--check` budget still applies to the full list path.
 
+#### Direct address packing and WOTS encoding
+
+The verifier [packs the seed and address](Fast/VerifyHeader.lean) into
+four lanes for the chain, tree and FORS hashes. The 64-bit tree index
+crosses the boundary between the third and fourth lanes. The
+[header proof](Proof/Fast/VerifyHeader.lean) checks that the result agrees
+with the byte encoder for arbitrary indices, including truncation of
+high bits. The compression functions reuse that layout with two zero
+address words.
+
+For each of the three WOTS encoding hashes, [verification](Fast/ViewVerify.lean)
+keeps the message in its two full lanes and 16-bit tail. The four counter
+bytes follow that tail in the same lane. The [encoding proof](Proof/Fast/ViewVerify.lean)
+checks the full padded block against the byte-based hash. The benchmark's
+`--recovery` checks exercise oversized addresses, high tree bits and
+nonstandard seed and counter lengths in both builds.
+
+We rotated the previous and updated native binaries and leanVM 0.23.0
+on CPUs 4, 16, 22 and 25 of a shared AVX-512 host, pinning one process
+to each core. We used five native rounds and three alternating portable
+rounds, with all six valid verification fixtures in each round. The table
+gives medians in µs over 120 native or 72 portable measurements. We
+calculated each reduction on matching CPU, round and signature before
+taking the median, so it can differ from the ratio of the two medians.
+
+| Verification | Previous | Direct packing | Paired reduction |
+| --- | ---: | ---: | ---: |
+| Native list | 330.0 | 272.5 | 19.1% |
+| Native buffer | 286.0 | 231.0 | 20.1% |
+| Portable list | 779.5 | 722.5 | 8.5% |
+| Portable buffer | 740.5 | 667.0 | 9.1% |
+
+Across the three layers, native WOTS time fell from 174.0 to 135.5 µs
+and path climbs from 33 to 23 µs. FORS fell from 62 to 57 µs. The leanVM
+median was 622.0 µs through its C ABI with inputs prepared before timing.
+Host load varied during the measurements.
+
 #### Packed verification and direct path reads
 
 The [digest reader](Fast/Digest.lean) extracts four ten-bit FORS indices
