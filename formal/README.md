@@ -676,6 +676,42 @@ single-block column times the reference algorithm with fast hashes. The
 `Fast.verifyBuffer` with the signature array prepared before timing. The
 `--check` budget still applies to the full list path.
 
+#### Packed verification and direct path reads
+
+The [digest reader](Fast/Digest.lean) extracts four ten-bit FORS indices
+from each group of five bytes. Its [proof](Proof/Fast/Digest.lean) relates
+all 16 indices to the specification's 160-bit integer. The
+[compressor](Fast/VerifyCompression.lean) packs the 16 FORS roots into
+three blocks and the 36 WOTS endpoints into six blocks, reusing the key
+generator's WOTS layout. The [compression proof](Proof/Fast/VerifyCompression.lean)
+covers both schedules and the fallback for unusual lengths.
+The [verifier](Fast/ViewVerify.lean) reads WOTS nodes and path siblings
+directly from signature spans. The [path proof](Proof/Fast/ViewVerify.lean)
+relates the running child index and sibling offset to the indexed fold.
+
+We timed all six valid verification fixtures on CPUs 4, 16, 22 and 25 of
+a shared AVX-512 host, with one process pinned to each core. We rotated
+the previous and updated native binaries with leanVM 0.23.0 over five
+rounds, then alternated the portable builds over three rounds. Each time
+below is the median in µs across 120 native or 72 portable measurements.
+Reductions are medians paired by CPU, round and signature.
+
+| Verification | Previous | Updated | Paired reduction |
+| --- | ---: | ---: | ---: |
+| Native list | 343.0 | 315.0 | 8.4% |
+| Native buffer | 308.5 | 271.5 | 11.3% |
+| Portable list | 723.0 | 685.0 | 4.7% |
+| Portable buffer | 681.0 | 651.0 | 3.9% |
+
+In the native phase measurements, the digest fell from 22 to 8 µs,
+the three climbs from 43 to 32 µs, and WOTS from 174 to 167.5 µs.
+FORS changed from 62 to 61 µs. The phase medians are timed separately.
+The leanVM median was 564.1 µs including the Python C ABI call, with
+inputs prepared before timing. These measurements exclude JSON and
+process startup.
+
+#### Earlier WOTS and FORS comparisons
+
 To compare both WOTS schedules directly, run the following after building both binaries.
 
 ```sh

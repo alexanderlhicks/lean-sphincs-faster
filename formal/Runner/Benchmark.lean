@@ -64,7 +64,7 @@ private def samplePhases (input : Case) : IO (Array Nat) := do
   let P := input.pk.take N
   let root := input.pk.drop N
   let t1 ← IO.monoNanosNow
-  let (index, indices) := Id.run (Gen.digest hashes (sig.take N).toBytes P root input.message)
+  let (index, indices) := Fast.digest (sig.take N).toBytes P root input.message
   let (tree, leaf) := position index 0
   let t2 ← IO.monoNanosNow
   let mut node := ViewVerify.forsRoot P tree leaf indices ((sig.drop N).take (K * (A + 1) * N))
@@ -81,7 +81,7 @@ private def samplePhases (input : Case) : IO (Array Nat) := do
     let header := singleInit (treePrefix P layer tree TREE 0).toArray
     let afterWots := rest.drop (4 + V * N)
     let height := LAYERS.getD layer 0
-    node := ViewVerify.climb header (fun _ i ↦ i) leaf pk ((afterWots.take (height*N)).chunks N)
+    node := ViewVerify.climbPath header 0 leaf pk (afterWots.take (height*N))
     rest := afterWots.drop (height*N)
     let stop ← IO.monoNanosNow
     wots := wots + (middle - time)
