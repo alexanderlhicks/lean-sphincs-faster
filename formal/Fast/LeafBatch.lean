@@ -22,10 +22,7 @@ def lastChains (t u : Nat → Packed) (a b : Four Node) : Eight Node :=
     Chain8.run ⟨Chain8.templates t 32, Chain8.templates u 32⟩ ⟨a, b⟩ 0 (W - 1)
   else ⟨Chain8.batch4 t (W - 1) 32 a, Chain8.batch4 u (W - 1) 32 b⟩
 
-def leafBlocksWith (pk : Packed) (t : Nat → Packed)
-    (states : Blocks 4) (last : Four Node) : Blocks 5 :=
-  let (a, b, c, d, e) := states
-  let (x0, x1, x2, x3) := first32 t (W - 1) a b c d e
+@[inline] def compressionBlocks (pk x0 x1 x2 x3 : Packed) (last : Four Node) : Blocks 5 :=
   -- Five header lanes and 81 endpoint lanes fill five blocks and one
   -- lane of the sixth. Keccak padding begins immediately after that lane.
   let fifth := withNine last fun w0 w1 w2 w3 w4 w5 w6 w7 _ ↦
@@ -35,6 +32,12 @@ def leafBlocksWith (pk : Packed) (t : Nat → Packed)
     ⟨w8, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x8000000000000000,
       0, 0, 0, 0, 0, 0, 0, 0⟩
   prependPacked (n := 1) pk x0 x1 x2 x3 (fifth, sixth)
+
+def leafBlocksWith (pk : Packed) (t : Nat → Packed)
+    (states : Blocks 4) (last : Four Node) : Blocks 5 :=
+  let (a, b, c, d, e) := states
+  let (x0, x1, x2, x3) := first32 t (W - 1) a b c d e
+  compressionBlocks pk x0 x1 x2 x3 last
 
 def leafBlocks (P : Bytes) (layer tree leaf : Nat) (t : Nat → Packed)
     (states : Blocks 4) (last : Four Node) : Blocks 5 :=

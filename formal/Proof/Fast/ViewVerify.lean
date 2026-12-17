@@ -1,9 +1,10 @@
 module
 
 public import Fast.ViewVerify
+public import Proof.Fast.Digest
 public import Proof.Fast.Signature
 public import Proof.Fast.Tree
-public import Proof.Fast.Wots
+public import Proof.Fast.VerifyCompression
 
 @[expose] public section
 
@@ -16,7 +17,7 @@ theorem driver_eq_reference {F : Type → Type} [Monad F] (H : Hashes F) (pk msg
     Driver.verifyWith H List.length (fun xs n ↦ xs.take n) (fun xs n ↦ xs.drop n) id (· == ·)
       (Gen.verifyLayer H) (Gen.forsPkFromSig H) pk msg sig =
       Gen.verify H pk msg sig := by
-  unfold Driver.verifyWith Gen.verify
+  unfold Driver.verifyWith Driver.verifyDigest Gen.verify
   simp only [id]
   split
   · rfl
@@ -48,16 +49,26 @@ private theorem mapM_id {α β : Type} (xs : List α) (f : α → Id β) :
     (xs.mapM f : List β) = xs.map f :=
   List.idRun_mapM
 
+private theorem readNodes_eq (sig : Span) :
+    readNodes sig = (sig.chunks N).map Span.node := by
+  rw [readNodes, Span.chunks.eq_def]
+  split
+  · rfl
+  · rw [readNodes_eq (sig.drop N)]
+    rfl
+termination_by sig.size
+decreasing_by simp only [Span.drop, N]; omega
+
 private theorem wotsRoot_eq (P : Bytes) (layer tree leaf : Nat) (message : Node) (sig : Span)
     (hP : P.length = N) (hs : sig.size = 4 + V * N) :
     (wotsRoot P layer tree leaf message sig).map writeNode =
       Gen.wotsPkFromSig hashes P layer tree leaf (writeNode message) sig.toBytes := by
   unfold wotsRoot Gen.wotsPkFromSig
-  rw [Span.take_toBytes, digits_eq]
-  change (if _ then none else some (compress _ _ _)).map writeNode = (if _ then none else _)
+  rw [Span.take_toBytes, digits_eq, readNodes_eq]
+  change (if _ then none else some (VerifyCompression.wots _ _ _)).map writeNode = (if _ then none else _)
   split
   · rfl
-  · rw [Option.map_some, compress_eq, List.flatMap_def, recoverNodes_eq]
+  · rw [Option.map_some, VerifyCompression.wots_eq, compress_eq, List.flatMap_def, recoverNodes_eq]
     change some (Gen.th hashes P (adrs layer tree WOTS_PK leaf) _) =
       some (Gen.th hashes P (adrs layer tree WOTS_PK leaf) (List.flatten (List.mapM (m := Id) _ _)))
     rw [mapM_id]
@@ -202,7 +213,7 @@ private theorem forsRoot_eq (P : Bytes) (tree keypair : Nat) (indices : List Nat
     Gen.forsPkFromSig hashes P tree keypair indices sig.toBytes := by
   unfold forsRoot Gen.forsPkFromSig
   dsimp only
-  rw [compress_eq, List.flatMap_def, openingRoots_eq]
+  rw [VerifyCompression.fors_eq, compress_eq, List.flatMap_def, openingRoots_eq]
   change Gen.th hashes P (adrs 0 tree FORS_ROOTS keypair) _ =
     Gen.th hashes P (adrs 0 tree FORS_ROOTS keypair) (List.flatten (List.mapM (m := Id) _ _))
   rw [mapM_id]
@@ -217,6 +228,25 @@ private theorem forsRoot_eq (P : Bytes) (tree keypair : Nat) (indices : List Nat
   dsimp only [Function.comp, Prod.map, id]
   rw [openingRoot_eq _ _ _ _ ho]
   exact openFors_eq _ _ _ _ _ _ hP ho
+
+private theorem climbPath_fold (header : Packed) (leaf z : Nat) (node : Node) (path : Span) :
+    climbPath header z (leaf / 2 ^ z) node path =
+      ((path.chunks N).zipIdx z).foldl (fun value (sibling, i) ↦
+        let parent := leaf / 2 ^ (i + 1)
+        if leaf / 2 ^ i % 2 = 0 then parentHash header (i + 1) parent value sibling.node
+        else parentHash header (i + 1) parent sibling.node value) node := by
+  rw [climbPath, Span.chunks.eq_def]
+  split
+  · rfl
+  · simp only [Nat.div_div_eq_div_mul, ← Nat.pow_succ]
+    exact climbPath_fold header leaf (z + 1) _ (path.drop N)
+termination_by path.size
+decreasing_by simp only [Span.drop, N]; omega
+
+private theorem climbPath_eq (header : Packed) (leaf : Nat) (node : Node) (path : Span) :
+    climbPath header 0 leaf node path =
+      climb header (fun _ i ↦ i) leaf node (path.chunks N) := by
+  simpa only [Nat.pow_zero, Nat.div_one, climb] using climbPath_fold header leaf 0 node path
 
 attribute [local irreducible] wotsRoot Gen.wotsPkFromSig climb Gen.climb in
 set_option maxHeartbeats 300000 in
@@ -236,8 +266,8 @@ private theorem layerRoot_eq (P : Bytes) (index layer : Nat) (message : Node) (s
   cases wotsRoot P layer tree leaf message (sig.take (4 + V * N)) with
   | none => rfl
   | some node =>
-    change some (writeNode (climb _ _ _ node _)) = some (Gen.climb (F := Id) _ (writeNode node) _ _)
-    rw [climb_eq P layer tree TREE 0 leaf node _ _ height hP (by
+    change some (writeNode (climbPath _ 0 _ node _)) = some (Gen.climb (F := Id) _ (writeNode node) _ _)
+    rw [climbPath_eq, climb_eq P layer tree TREE 0 leaf node _ _ height hP (by
       change sig.size - (4 + V * N) = height * N
       omega), Span.drop_toBytes]
     rfl
@@ -263,7 +293,7 @@ set_option maxHeartbeats 400000 in
 theorem verify_eq (pk msg : Bytes) (sig : Span) :
     verify pk msg sig = Id.run (Gen.verify hashes pk msg sig.toBytes) := by
   rw [← driver_eq_reference hashes pk msg sig.toBytes]
-  unfold verify Driver.verifyWith
+  unfold verify Driver.verifyWith Driver.verifyDigest
   simp only [id]
   rw [Span.toBytes_length]
   by_cases hv : pk.length ≠ 2 * N ∨ msg.length ≠ MSG_LEN ∨ sig.size ≠ SIG
@@ -297,7 +327,7 @@ theorem verify_eq (pk msg : Bytes) (sig : Span) :
       change sig.size - (N + K * (A + 1) * N) - (4 + V * N + 5 * N) - (4 + V * N + 5 * N) = _
       rw [hsize.2.2]
       decide
-    simp only [hsize.1, hsize.2.1, hsize.2.2, ne_self_iff_false, or_self, ↓reduceIte, Span.take_toBytes]
+    simp only [Fast.digest_eq, hsize.1, hsize.2.1, hsize.2.2, ne_self_iff_false, or_self, ↓reduceIte, Span.take_toBytes]
     generalize Gen.digest hashes (sig.toBytes.take N) (pk.take N) (pk.drop N) msg = d
     rcases d with ⟨index, indices⟩
     simp only [Bind.bind, Pure.pure, Id.run]

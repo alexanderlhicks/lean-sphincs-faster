@@ -1,9 +1,10 @@
 module
 
 public import Fast.Driver
+public import Fast.Digest
 public import Fast.Signature
 public import Fast.Tree
-public import Fast.Wots
+public import Fast.VerifyCompression
 
 @[expose] public section
 
@@ -11,12 +12,19 @@ namespace leanSphincs.Fast.ViewVerify
 
 open Spec FastKeccak
 
+/-- Decode the next WOTS node directly instead of retaining a list of spans. -/
+def readNodes (sig : Span) : List Node :=
+  if sig.size = 0 then []
+  else (sig.take N).node :: readNodes (sig.drop N)
+termination_by sig.size
+decreasing_by simp only [Span.drop, N]; omega
+
 def wotsRoot (P : Bytes) (layer tree leaf : Nat) (message : Node) (sig : Span) : Option Node := do
   let digits := Fast.digits P layer tree leaf (writeNode message) (sig.take 4).toBytes
   if digits.sum ≠ T then none else
     let header := chainHeader P layer tree leaf
-    let nodes := ((sig.drop 4).chunks N).map Span.node
-    some (compress P (adrs layer tree WOTS_PK leaf) (recoverNodes header digits nodes))
+    let nodes := readNodes (sig.drop 4)
+    some (VerifyCompression.wots P (adrs layer tree WOTS_PK leaf) (recoverNodes header digits nodes))
 
 def climb (header : Packed) (nodeIndex : Nat → Nat → Nat) (leaf : Nat) (node : Node) (path : List Span) : Node :=
   path.zipIdx.foldl (fun node (sibling, z) ↦
@@ -71,19 +79,31 @@ def forsRoot (P : Bytes) (tree keypair : Nat) (indices : List Nat) (sig : Span) 
   let header := singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray
   let openings := (indices.zip (sig.chunks ((A + 1) * N))).zipIdx
   let roots := openingRoots header openings
-  compress P (adrs 0 tree FORS_ROOTS keypair) roots
+  VerifyCompression.fors P (adrs 0 tree FORS_ROOTS keypair) roots
+
+/-- Consume the path in order, updating the child index at each level.
+The next index is also the address of the parent being computed. -/
+def climbPath (header : Packed) (z index : Nat) (value : Node) (path : Span) : Node :=
+  if path.size = 0 then value else
+    let sibling := (path.take N).node
+    let parent := index / 2
+    let next := if index % 2 = 0 then parentHash header (z + 1) parent value sibling
+      else parentHash header (z + 1) parent sibling value
+    climbPath header (z + 1) parent next (path.drop N)
+termination_by path.size
+decreasing_by simp only [Span.drop, N]; omega
 
 def layerRoot (P : Bytes) (index layer : Nat) (message : Node) (sig : Span) : Option Node := do
   let (tree, leaf) := position index layer
   let pk ← wotsRoot P layer tree leaf message (sig.take (4 + V * N))
   let header := singleInit (treePrefix P layer tree TREE 0).toArray
-  some (climb header (fun _ index ↦ index) leaf pk ((sig.drop (4 + V * N)).chunks N))
+  some (climbPath header 0 leaf pk (sig.drop (4 + V * N)))
 
 def rootMatches (node : Node) (expected : Bytes) : Bool :=
   let root := (Span.ofBytes expected).node
   node.lo == root.lo && node.mid == root.mid && node.hi == root.hi
 
 def verify : Bytes → Bytes → Span → Bool :=
-  Driver.verifyWith hashes Span.size Span.take Span.drop Span.toBytes rootMatches layerRoot forsRoot
+  Driver.verifyDigest (F := Id) Fast.digest Span.size Span.take Span.drop Span.toBytes rootMatches layerRoot forsRoot
 
 end leanSphincs.Fast.ViewVerify
