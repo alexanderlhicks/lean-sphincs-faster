@@ -11,7 +11,7 @@ sys.path.insert(0, str(FORMAL / "vendor/hashsig-tools/python"))
 from hashsig_tools.session import RunnerSession
 
 sys.path.insert(0, str(FORMAL.parent / "evm"))
-from sphincs import A, K, LAYERS, N, SIG, V
+from sphincs import A, K, LAYERS, MSG_LEN, N, SIG, V
 
 
 CODE = chr(96)
@@ -44,7 +44,7 @@ def render(seed, message, pk, signature, kdf_input, material, trace):
     block(lines, "Public key P ‖ root", pk.hex())
 
     lines.extend(["", "## Sign and recover", "",
-                  "The signature concatenates the randomizer, sixteen FORS openings, and three",
+                  f"The signature concatenates the randomizer, {K} FORS openings, and three",
                   "WOTS signatures with their authentication paths, in bottom-to-top order."])
     block(lines, "Message", message.hex())
     block(lines, "Randomizer", signature[:N].hex())
@@ -52,8 +52,9 @@ def render(seed, message, pk, signature, kdf_input, material, trace):
     block(lines, "Message digest input", calls[0][0].hex())
     block(lines, "Message digest", calls[0][1].hex())
     digest = calls[0][1]
-    hypertree_index = (int.from_bytes(digest[20:23], "big") % (1 << 23) << 5) | (digest[23] & 31)
-    fors_indices = [int.from_bytes(digest[:20], "big") >> (160 - A * (i+1)) & ((1 << A) - 1) for i in range(K)]
+    md = (K * A + 7) // 8
+    hypertree_index = (int.from_bytes(digest[md:md+4], "big") % (1 << 25) << 5) | (digest[md+4] & 31)
+    fors_indices = [int.from_bytes(digest[:md], "big") >> (8 * md - A * (i+1)) & ((1 << A) - 1) for i in range(K)]
     lines.extend(["", f"Hypertree index {hypertree_index}. FORS indices",
                   f"{', '.join(map(str, fors_indices))}."])
 
@@ -78,7 +79,7 @@ def render(seed, message, pk, signature, kdf_input, material, trace):
         if counter != digit_input[-4:] or len(climb) != height:
             raise ValueError(f"signature or trace layout changed at layer {layer}")
         block(lines, f"Counter {int.from_bytes(counter, 'big')} in big-endian bytes", counter.hex())
-        block(lines, "WOTS digit digest and first 36 nibbles", f"{digit_digest.hex()}\n{digit_digest.hex()[:V]}")
+        block(lines, f"WOTS digit digest and first {V} nibbles", f"{digit_digest.hex()}\n{digit_digest.hex()[:V]}")
         block(lines, "Chain values in the signature", words(signature[offset:offset+V*N]))
         block(lines, "Chain ends recovered for WOTS compression", words(wots_input[N+22:]))
         block(lines, "Recovered WOTS public key", wots_digest[:N].hex())
@@ -101,8 +102,8 @@ def main():
     parser.add_argument("--trace-output", type=Path)
     parser.add_argument("--check", action="store_true", help="compare with the checked-in guide")
     args = parser.parse_args()
-    seed, message = bytes(range(32)), bytes(range(36))
-    kdf_input = b"leanSPHINCS" + bytes(6) + b"\x0a" + bytes(9) + b"\x09" + bytes(12) + seed
+    seed, message = bytes(range(32)), bytes(range(MSG_LEN))
+    kdf_input = b"leanSPHINCS" + bytes(8) + b"\x0a" + bytes(9) + b"\x09" + bytes(12) + seed
     with RunnerSession(BIN / "ref") as ref:
         key = ref.request(dict(op="prepare", seed=seed.hex(), profile="standard"))
         material = bytes.fromhex(ref.request(dict(op="shake", data=kdf_input.hex(), size=N+32)))

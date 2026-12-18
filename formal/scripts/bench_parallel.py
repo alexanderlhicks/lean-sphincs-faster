@@ -33,7 +33,7 @@ def pinned(binary, cpus, *flags):
 
 def measure(binary, cpus, runs):
     pairs = []
-    message = bytes(range(36)).hex()
+    message = bytes(range(40)).hex()
     with pinned(binary, cpus[:1]) as serial, pinned(binary, cpus, "--parallel") as parallel:
         for i in range(-1, runs):
             seed = "ff" * 32 if i < 0 else i.to_bytes(32, "big").hex()
