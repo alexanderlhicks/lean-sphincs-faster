@@ -223,16 +223,13 @@ Each stage appends disagreements to a mismatch file under `.lake`, with the orig
 every answer. Pass `--replay` with that file to rerun those requests. The typed Solidity ABI omits
 requests with keys or messages of the wrong length.
 
-The results below and the checked-in reports come from the 143-bit parameters with leanVM 0.23.0,
-before the port to the 160-bit specification. The nightly workflow reruns both stages on the current
-parameters.
-
-The seed-20261215 signing run generated nine keys and made 57 signing requests. It found no
+The results below come from the 160-bit parameters with leanVM bindings 0.25.0, for both the
+portable and the native fast runner. The seed-20261215 signing run generated nine keys and made 57 signing requests. It found no
 disagreements: eight public keys and 51 signatures or refusals each from leanVM and `sphincs.py`,
 one key and one signature from the reference runner, and 54 fresh signatures accepted by all four
 verifiers ([signing table](Tests/SigningCampaign.md)). The seed-829 verification run with 16,384
 mutations, 60 valid controls and 180 regrinds reached all seven reject classes. It found no
-disagreements in 16,624 comparisons per byte-level verifier and 14,985 through the Solidity ABI.
+disagreements in 16,624 comparisons each with leanVM, `sphincs.py` and the Geas EVM verifier.
 The [region-by-exit table](Tests/VerificationCoverage.md) records where each mutation stopped.
 Every `counterRegrind` case passed all digit checks and was rejected at the root.
 
@@ -888,7 +885,7 @@ with the same input bytes. Full timings exclude JSON and process startup.
 Native Lean took 27.0% less time than leanVM in the median paired comparison.
 Load varied and the call boundaries differ, so treat this as a result for
 this host and corpus. All Lean builds passed the unchanged `--check` budget
-of three times the measured cost of 829 scalar permutations. Use an idle
+of three times the measured cost of 920 scalar permutations (`VERIFY` in `scripts/scheme.py`). Use an idle
 pinned core for this check.
 
 The `--fors` checks in both builds also test the verifier. They compare
