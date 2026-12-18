@@ -9,10 +9,10 @@ public import Proof.Transfer.AdvBudget
 # The game without counts is a game with a winning condition
 
 The SUF-CMA game without counts (`Proof/Transfer/OnPaths.lean`) says itself when a forgery wins, as
-the statement's game (`Model/SufCma.lean`) does; the game of the proofs takes the winning condition
-from its scheme (`Proof/Transfer/WithWin.lean`). For an adversary that makes at most `limit` signing
-requests on every path, the game without counts is the proofs' game of the same scheme with the
-condition: at most `limit` requests, and a forgery that the signer did not return
+the one-key game (`Proof/Transfer/SingleUser.lean`) does; the game of the proofs takes the winning
+condition from its scheme (`Proof/Transfer/WithWin.lean`). For an adversary that makes at most
+`limit` signing requests on every path, the game without counts is the proofs' game of the same
+scheme with the condition: at most `limit` requests, and a forgery that the signer did not return
 (`plainForgeryGame_eq_withWin`). The two games are the same computation.
 -/
 

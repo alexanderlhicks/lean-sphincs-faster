@@ -21,7 +21,10 @@ the reference.
 ### Security and correctness
 
 - `unforgeabilityStandardUsers` and `unforgeabilityAutomatedUsers` (`Statements/Security.lean`): proof of strong unforgeability (SUF-CMA) in the random
-  permutation model, at 143 bits. See below for nuances on the bit-security notion.
+  permutation model, at 159 bits, for one user. See [`SECURITYMODEL.md`](SECURITYMODEL.md) for nuances on the bit-security notion.
+- `multiUserUnforgeabilityStandardSignMode` and `multiUserUnforgeabilityAutomatedSignMode` (`Statements/Security.lean`):
+  strong unforgeability for the multi-user setting: for up to `2^10`, `2^20`, `2^30` and `2^40` users (see
+  [`SECURITYMODEL.md`](SECURITYMODEL.md) for more details).
 - `correctness` (`Statements/Correctness.lean`): for a seed and a message, the signer returns a valid signature, except
   with negligible probability.
 
@@ -53,15 +56,13 @@ The audit reviewed `28e21de4740a7028094fc8ceb29faa6fbd8fcdd3`. The transition co
   proof that the random permutation model of `Model/RandomPermutationModel.lean` is equivalent to a uniformly random
   bijection of `KeccakState` drawn at the start.
 
-## Defining bits of security
+## Security model
 
-Bit security of hash-based signatures depends on which calls count as the adversary's work. For this, see Kudinov,
-Wagner and Wambsgans, [*The Exact Bit Security of Hash-Based Signatures*](https://eprint.iacr.org/2026/2626). Our
-definition is their *Definition 5*.
+The security game (with several users), the definition of bits of security, the multi-user theorems and users of
+both profiles are explained in [`SECURITYMODEL.md`](SECURITYMODEL.md).
 
-Our SUF-CMA proof uses their counting mode `{q_H, q_Ver}`: `q` counts the adversary's calls to the random permutation
-oracle (`π` and `π⁻¹`), and also the 829 calls to `π` that are needed to verify the forgery (see `QueryKind`). In their
-most conservative mode, `{q_H}`, our bound becomes `(q + 829) / 2^143`.
+[`MODELING.md`](MODELING.md) has the guidelines for defining and stating security notions; contributors, human or
+agent, should read it before changing `Model/`, `Scheme/` or `Statements/`.
 
 ## Check
 
@@ -75,9 +76,9 @@ The build also runs `AxiomsCheck.lean` (the theorems, and every module `leanSphi
 are stated with are the ones written there) and the known answers of `Tests/`.
 `python3 scripts/check_audit_copy.py` checks that `Audit/Pin28e21de/` is the audited text.
 
-`python3 scripts/certificates.py regen` regenerates every certificate file in `Proof/Certificates/H28/`
-(`B28` at 32,610,000 signatures, `B20` at 340,000 signatures including its tail heavy cover) and
-`Proof/LifetimesH28.lean`, byte for byte, overwriting only the files it writes (requires Python 3.12 or later
+`python3 scripts/certificates.py regen` regenerates every certificate file in `Proof/Certificates/H30/`
+(`B30` at 33,981,680 signatures, `B20` at 130,687 signatures including its tail heavy cover) and
+`Proof/LifetimesH30.lean`, byte for byte, overwriting only the files it writes (requires Python 3.12 or later
 and `numpy`; accepts `[ROOT]` and `--jobs N`).
 
 ## Native runners
