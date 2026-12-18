@@ -26,7 +26,7 @@ def finish4 (start : Nat) (xs : Four Item) (ys : Four Node) : Four Item :=
 def batch4 (xs : Four Item) : Four Item :=
   let n := common stop xs
   let ts := xs.map fun x ↦ withHeight header x.2
-  finish4 header stop n xs (Chain18.run ts (xs.map Prod.fst) 0 n)
+  finish4 header stop n xs (Chain20.run ts (xs.map Prod.fst) 0 n)
 
 def batch8 (xs : Eight Item) : Eight Item :=
   let n := min (common stop xs.lo) (common stop xs.hi)

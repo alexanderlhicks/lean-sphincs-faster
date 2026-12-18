@@ -18,7 +18,7 @@ private theorem appendByte (head tail : Bytes) (i : Nat) :
   split <;> rfl
 
 private theorem treePrefix_length (P : Bytes) (layer tree kind keypair : Nat) (hP : P.length = N) :
-    (treePrefix P layer tree kind keypair).length = 32 := by
+    (treePrefix P layer tree kind keypair).length = 34 := by
   simp [treePrefix, hP, be_length, N]
 
 private theorem treePrefix_words (P value : Bytes) (layer tree kind keypair z i : Nat) :
@@ -26,33 +26,62 @@ private theorem treePrefix_words (P value : Bytes) (layer tree kind keypair z i 
       P ++ adrs layer tree kind keypair z i ++ value := by
   simp [treePrefix, adrs, List.append_assoc]
 
-theorem withHeight_eq (head : Bytes) (height : Nat) (hh : head.length = 32) :
-    withHeight (singleInit head.toArray) height = singleInit (head ++ be 4 height).toArray := by
-  have hout (i : Nat) (hi : 32 ≤ i) : head[i]? = none :=
-    List.getElem?_eq_none (by simpa only [hh] using hi)
-  simp only [withHeight, singleInit, loadBlock, readWord, appendByte head, hh]
-  simp (disch := decide) [heightLane, Chain18.addressWord_eq, be4_bytes, byte_list, hout]
+theorem heightBits_eq (height : Nat) :
+    heightBits height = ((height >>> 24).toUInt8.toUInt64 <<< 16) |||
+      ((height >>> 16).toUInt8.toUInt64 <<< 24) ||| ((height >>> 8).toUInt8.toUInt64 <<< 32) |||
+      (height.toUInt8.toUInt64 <<< 40) := by
+  have b (k : UInt32) (h : k = 8 ∨ k = 16 ∨ k = 24) :
+      (height.toUInt32 >>> k).toUInt8 = (height >>> k.toNat).toUInt8 := by
+    apply UInt8.toNat_inj.mp
+    rcases h with rfl | rfl | rfl <;>
+      simp [Nat.toUInt32, Nat.toUInt8, Nat.shiftRight_eq_div_pow, UInt32.toNat_ofNat] <;> omega
+  have b0 : height.toUInt32.toUInt8 = height.toUInt8 := by
+    apply UInt8.toNat_inj.mp
+    simp [Nat.toUInt32, Nat.toUInt8] <;> omega
+  simp only [heightBits, b 8 (by decide), b 16 (by decide), b 24 (by decide), b0]
   rfl
 
-set_option maxHeartbeats 1500000 in
+theorem withHeight_eq (head : Bytes) (height : Nat) (hh : head.length = 34) :
+    withHeight (singleInit head.toArray) height = singleInit (head ++ be 4 height).toArray := by
+  have hout (i : Nat) (hi : 34 ≤ i) : head[i]? = none :=
+    List.getElem?_eq_none (by simpa only [hh] using hi)
+  simp only [withHeight, singleInit, loadBlock, readWord, appendByte head, hh]
+  simp (disch := decide) [heightBits_eq, be4_bytes, byte_list, hout, UInt64.or_assoc]
+  rfl
+
+set_option maxHeartbeats 4000000 in
 private theorem parentBlock_eq (head left right : Bytes) (index : Nat)
-    (hh : head.length = 36) (hl : left.length = 18) (hr : right.length = 18) :
+    (hh : head.length = 38) (hl : left.length = 20) (hr : right.length = 20) :
     parentBlock (singleInit head.toArray) index (readNode left) (readNode right) =
       singleInit (padSingle (head ++ be 4 index ++ (left ++ right))) := by
-  have hd : (head ++ be 4 index ++ (left ++ right)).length = 76 := by
+  have hd : (head ++ be 4 index ++ (left ++ right)).length = 82 := by
     simp [hh, hl, hr, be_length]
   have hp := padSingle_byte (head ++ be 4 index ++ (left ++ right)) (by omega)
   simp only [parentBlock, readNode, singleInit, loadBlock, readWord, hp, hd,
     chainDataByte _ _ _ hh, appendByte left right, hl]
-  simp [hh, hl, hr, byte_list, Chain18.counterLane_eq, UInt64.or_assoc, be4_bytes,
-    -UInt64.toUInt64_toUInt16, -UInt64.toUInt16_or]
-  refine ⟨?_, ?_, ?_⟩
+  simp [byte_outside, hh, hl, hr, byte_list, Chain20.stepHigh_eq, Chain20.stepLow_eq,
+    UInt64.or_assoc, be4_bytes]
+  clear hp hd
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   all_goals
     apply UInt64.eq_of_toBitVec_eq
     apply BitVec.eq_of_getLsbD_eq
     intro j hj
-    interval_cases j <;> simp [BitVec.shiftLeft_eq', BitVec.ushiftRight_eq',
-      -UInt64.toUInt64_toUInt16, -UInt64.toUInt16_or]
+    interval_cases j <;> simp [BitVec.shiftLeft_eq', BitVec.ushiftRight_eq']
+
+/-- The block reads only the low four bytes of each node's `hi` lane. -/
+theorem parentBlock_mask (t : Packed) (i : Nat) (l r : Node) :
+    parentBlock t i ⟨l.lo, l.mid, l.hi &&& 0xFFFFFFFF⟩ ⟨r.lo, r.mid, r.hi &&& 0xFFFFFFFF⟩ =
+      parentBlock t i l r := by
+  simp [parentBlock, UInt64.and_assoc]
+
+theorem parentHash_mask_left (header : Packed) (z i : Nat) (l r : Node) :
+    parentHash header z i ⟨l.lo, l.mid, l.hi &&& 0xFFFFFFFF⟩ r = parentHash header z i l r := by
+  simp [parentHash, parentBlock, UInt64.and_assoc]
+
+theorem parentHash_mask_right (header : Packed) (z i : Nat) (l r : Node) :
+    parentHash header z i l ⟨r.lo, r.mid, r.hi &&& 0xFFFFFFFF⟩ = parentHash header z i l r := by
+  simp [parentHash, parentBlock, UInt64.and_assoc]
 
 private theorem shortDigest_eq (data : Bytes) (h : data.length < Keccak.rate) :
     (Keccak.digestBytes (singleDigest data)).take N = (hashes.keccak256 data).run.take N := by
@@ -66,7 +95,7 @@ theorem parentHash_eq (P left right : Bytes) (layer tree kind keypair z i : Nat)
       z i (readNode left) (readNode right)) =
       Gen.th hashes P (adrs layer tree kind keypair z i) (left ++ right) := by
   have hp := treePrefix_length P layer tree kind keypair hP
-  have hz : (treePrefix P layer tree kind keypair ++ be 4 z).length = 36 := by simp [hp, be_length]
+  have hz : (treePrefix P layer tree kind keypair ++ be 4 z).length = 38 := by simp [hp, be_length]
   unfold parentHash
   rw [withHeight_eq _ _ hp, parentBlock_eq _ _ _ _ hz hl hr, writeNode_digest]
   change (Keccak.digestBytes (singleDigest (_ ++ be 4 i ++ (left ++ right)))).take N = _
@@ -78,7 +107,7 @@ theorem leafHash_eq (P value : Bytes) (layer tree kind keypair z i : Nat)
     writeNode (chainStep (withHeight (singleInit (treePrefix P layer tree kind keypair).toArray) z)
       (readNode value) i) = Gen.th hashes P (adrs layer tree kind keypair z i) value := by
   have hp := treePrefix_length P layer tree kind keypair hP
-  have hz : (treePrefix P layer tree kind keypair ++ be 4 z).length = 36 := by simp [hp, be_length]
+  have hz : (treePrefix P layer tree kind keypair ++ be 4 z).length = 38 := by simp [hp, be_length]
   unfold chainStep
   rw [withHeight_eq _ _ hp, chainBlock_eq _ _ _ hz hv, writeNode_digest]
   change (Keccak.digestBytes (singleDigest (_ ++ be 4 i ++ value))).take N = _
@@ -91,7 +120,9 @@ theorem treeParent_eq (P : Bytes) (layer tree z i : Nat) (left right : Node) (hP
   simp only [treeParentLevel, ParentLevel.block, Nat.zero_add]
   have h := parentHash_eq P (writeNode left) (writeNode right) layer tree TREE 0 z i hP
     (writeNode_length left) (writeNode_length right)
-  rwa [readNode_writeNode, readNode_writeNode] at h
+  rw [readNode_writeNode, readNode_writeNode] at h
+  unfold parentHash at h
+  rwa [parentBlock_mask] at h
 
 theorem forsParent_eq (P : Bytes) (tree keypair c z i : Nat) (left right : Node) (hP : P.length = N) :
     writeNode (parentHash (singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray) z
@@ -99,7 +130,9 @@ theorem forsParent_eq (P : Bytes) (tree keypair c z i : Nat) (left right : Node)
       Gen.forsNode hashes P tree keypair c z i (writeNode left ++ writeNode right) := by
   have h := parentHash_eq P (writeNode left) (writeNode right) 0 tree FORS_TREE keypair z
     (forsIndex c z i) hP (writeNode_length left) (writeNode_length right)
-  rwa [readNode_writeNode, readNode_writeNode] at h
+  rw [readNode_writeNode, readNode_writeNode] at h
+  unfold parentHash at h ⊢
+  rwa [parentBlock_mask] at h
 
 theorem forsLeaf_eq (P : Bytes) (tree keypair c s : Nat) (value : Bytes) :
     writeNode (forsLeaf P tree keypair c s value) = Gen.forsNode hashes P tree keypair c 0 s value := by

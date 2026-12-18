@@ -131,7 +131,7 @@ private def benchLeaves : IO Unit := do
     check expected (generate indices)
     check expected (Fast.parallelChunks generate indices 9)
   for n in [:17] do
-    checkPaths P S 2 0 (List.range' (2 ^ 18 - n) n)
+    checkPaths P S 2 0 (List.range' (2 ^ 20 - n) n)
   for size in [95, 96, 97] do
     checkPaths P (List.replicate size 1) 1 257 (List.range' 3 13)
   checkPaths (P.drop 1) S 0 65537 (List.range 8)
@@ -415,7 +415,7 @@ private def benchRecovery : IO Unit := do
   checkHeaders
   let header := Fast.chainHeader ((List.range N).map Nat.toUInt8) 2 257 31
   let nodes : List Fast.Node := (List.range (V + 8)).map fun i ↦
-    ⟨i.toUInt64 * 0x123456789abcdef, (131 * i + 71).toUInt64, (17 * i + 5).toUInt16⟩
+    ⟨i.toUInt64 * 0x123456789abcdef, (131 * i + 71).toUInt64, (17 * i + 5).toUInt64⟩
   let four := Fast.recoverFour header
   let eight := fun (ds : List Nat) ↦
     let digits := ds.toArray

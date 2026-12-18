@@ -29,14 +29,16 @@ def chainNodesWith (header : Packed) (chainIndex : Nat) (node : Node) (steps : L
 def chainNodes (P : Bytes) (layer tree leaf chainIndex : Nat) (node : Node) (steps : List Nat) : Node :=
   chainNodesWith (chainHeader P layer tree leaf) chainIndex node steps
 
-/-- A chain value has two full lanes followed by two bytes. -/
+/-- A chain value has two full lanes followed by four bytes. -/
 def readChainValue (value : Bytes) : Node :=
   let (lo, rest) := popWord value
   let (mid, tail) := popWord rest
-  ⟨lo, mid, ((tail.getD 0 0).toUInt64 ||| ((tail.getD 1 0).toUInt64 <<< 8)).toUInt16⟩
+  ⟨lo, mid, (tail.getD 0 0).toUInt64 ||| ((tail.getD 1 0).toUInt64 <<< 8) |||
+    ((tail.getD 2 0).toUInt64 <<< 16) ||| ((tail.getD 3 0).toUInt64 <<< 24)⟩
 
 def writeChainValue (node : Node) : Bytes :=
-  prependWord node.lo (prependWord node.mid [node.hi.toUInt8, (node.hi >>> 8).toUInt8])
+  prependWord node.lo (prependWord node.mid
+    [node.hi.toUInt8, (node.hi >>> 8).toUInt8, (node.hi >>> 16).toUInt8, (node.hi >>> 24).toUInt8])
 
 /-- The byte-level chain, including the reference behavior for unusual input lengths. -/
 def chainWith (header : Packed) (P : Bytes) (layer tree leaf chainIndex : Nat)
@@ -57,7 +59,7 @@ def recoverFour (header : Packed) (ds : List Nat) (values : List Node) : List No
   let digits := ds.toArray
   let chains := values.zipIdx.map fun (v, i) ↦
     FastKeccak.Chain.mk i (digits[i]?.getD 0) v
-  FastKeccak.Chain.recover (withHeight header) chainStep Chain18.run (W - 1) (if ds.isEmpty then 0 else 2) 2 chains
+  FastKeccak.Chain.recover (withHeight header) chainStep Chain20.run (W - 1) (if ds.isEmpty then 0 else 2) 2 chains
 
 def recoverNodes (header : Packed) (ds : List Nat) (values : List Node) : List Node :=
   if Chain8.eightChains then

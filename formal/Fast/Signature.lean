@@ -50,18 +50,18 @@ decreasing_by simp only [drop]; omega
   b 0 ||| (b 1 <<< 8) ||| (b 2 <<< 16) ||| (b 3 <<< 24) |||
     (b 4 <<< 32) ||| (b 5 <<< 40) ||| (b 6 <<< 48) ||| (b 7 <<< 56)
 
-@[inline] def nodeWith (b : Fin 18 → UInt64) : Node :=
+@[inline] def nodeWith (b : Fin 20 → UInt64) : Node :=
   ⟨wordWith (fun i ↦ b ⟨i.val, by omega⟩),
    wordWith (fun i ↦ b ⟨8 + i.val, by omega⟩),
-   (b 16 ||| (b 17 <<< 8)).toUInt16⟩
+   b 16 ||| (b 17 <<< 8) ||| (b 18 <<< 16) ||| (b 19 <<< 24)⟩
 
-theorem offset_eq (view : Span) (h : view.start + 18 ≤ USize.size) (i : Fin 18) :
+theorem offset_eq (view : Span) (h : view.start + 20 ≤ USize.size) (i : Fin 20) :
     (USize.ofNat view.start + USize.ofNat i.val).toNat = view.start + i.val := by
   rw [← USize.ofNat_add]
   exact USize.toNat_ofNat_of_lt (by omega : view.start + i.val < USize.size)
 
-@[inline] def fullByte (view : Span) (h : 18 ≤ view.size ∧ view.start + 18 ≤ USize.size)
-    (i : Fin 18) : UInt64 :=
+@[inline] def fullByte (view : Span) (h : 20 ≤ view.size ∧ view.start + 20 ≤ USize.size)
+    (i : Fin 20) : UInt64 :=
   (view.buffer.uget (USize.ofNat view.start + USize.ofNat i.val)
     (by rw [offset_eq view h.2]; have fit := view.fits; omega)).toUInt64
 
@@ -72,7 +72,7 @@ theorem offset_eq (view : Span) (h : view.start + 18 ≤ USize.size) (i : Fin 18
 /-- Check the whole node once. Short spans still read as zero-padded,
 and offsets that do not fit a machine word use natural-number indexing. -/
 def node (view : @& Span) : Node :=
-  if h : 18 ≤ view.size ∧ view.start + 18 ≤ USize.size then nodeWith (view.fullByte h)
+  if h : 20 ≤ view.size ∧ view.start + 20 ≤ USize.size then nodeWith (view.fullByte h)
   else view.paddedNode
 
 end Span

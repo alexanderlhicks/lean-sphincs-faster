@@ -29,7 +29,7 @@ private theorem getWordByte (data : Bytes) (off j : Nat) (hj : j < 8)
 set_option maxHeartbeats 1000000 in
 theorem writeNode_readNode (data : Bytes) (h : data.length = N) :
     writeNode (readNode data) = data := by
-  have hn : data.length = 18 := h
+  have hn : data.length = 20 := h
   have hl (x : UInt64) : (wordBytes x).length = 8 := by simp [wordBytes_eq, Keccak.wordBytes]
   apply List.ext_getElem (by rw [writeNode_length, h])
   intro i hi hdata
@@ -44,13 +44,9 @@ theorem writeNode_readNode (data : Bytes) (h : data.length = N) :
       have he : 8 + (i - 8) = i := by omega
       simpa only [he] using getWordByte data 8 (i - 8) (by omega) (by omega)
   · rw [List.length_append, hl, hl] at hh
-    simp only [List.length_append, hl, upperByte, UInt64.toUInt8_toUInt16]
-    have hi' : i = 16 ∨ i = 17 := by omega
-    rcases hi' with rfl | rfl
-    · change (readWord data.toArray 16).toUInt8 = data[16]
-      simpa [wordBytes_eq, Keccak.wordBytes] using getWordByte data 16 0 (by decide) (by omega)
-    · change (readWord data.toArray 16 >>> 8).toUInt8 = data[17]
-      simpa [wordBytes_eq, Keccak.wordBytes] using getWordByte data 16 1 (by decide) (by omega)
+    simp only [List.length_append, hl, maskBytes, List.getElem_take]
+    have he : 16 + (i - 16) = i := by omega
+    simpa only [he] using getWordByte data 16 (i - 16) (by omega) (by omega)
 
 namespace Span
 
@@ -108,15 +104,16 @@ private theorem nodeWith_eq (v : Span) :
     exact offset_eq v h.2 i
   · rfl
 
+set_option maxHeartbeats 1000000 in
 theorem node_eq (v : Span) : v.node = readNode v.toBytes := by
   rw [nodeWith_eq]
   simp only [nodeWith, wordWith, readNode, byte_eq, readWord]
   simp only [Nat.add_zero, UInt64.shiftLeft_zero]
   congr 1
-  apply UInt16.eq_of_toBitVec_eq
+  apply UInt64.eq_of_toBitVec_eq
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
-  interval_cases i <;> simp [BitVec.shiftLeft_eq'] <;> rfl
+  interval_cases i <;> simp [BitVec.shiftLeft_eq', FastKeccak.byte, Fin.val_ofNat] <;> rfl
 
 theorem writeNode_node (v : Span) (h : v.size = N) : writeNode v.node = v.toBytes := by
   rw [node_eq, writeNode_readNode _ (by simpa)]
