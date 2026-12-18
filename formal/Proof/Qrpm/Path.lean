@@ -74,6 +74,7 @@ theorem shake_run (data : Bytes) (L : ℕ) :
     ((hashesOf π).shake256 data L).run =
       (((List.range ((L - 1) / 136 + 1)).map fun j ↦
         rateBytes ((⇑π)^[j] (absorbed π shakePadFirst data))).flatMap Vector.toList).take L := by
+  simp only [hashesOf, shake256With, readPrefix_eq]
   change (Vector.ofFn fun j : Fin L ↦ ((Id.run (squeezeWith (fun x ↦ (pure (π x) : Id KeccakState))
     ((L - 1) / 136) (absorbed π shakePadFirst data))).flatMap Vector.toList).getD j.val 0).toList = _
   rw [squeeze_run, toList_ofFn_getD]
@@ -86,7 +87,7 @@ theorem keccak_run (data : Bytes) :
   change Keccak.digestBytes #v[lane (absorbed π padFirst data) 0, lane (absorbed π padFirst data) 1,
     lane (absorbed π padFirst data) 2, lane (absorbed π padFirst data) 3] = _
   rw [Lanes.digestLanes_eq]
-  change (Lanes.Digest256.ofRpm _).toBytes.toList = _
+  change (Digest256.toBytes (Lanes.Digest256.ofRpm _)).toList = _
   rw [Lanes.toBytes_ofRpm]
   refine List.ext_getElem (by simp) fun j h1 h2 ↦ ?_
   simp [Transfer.RateBytes.digest]

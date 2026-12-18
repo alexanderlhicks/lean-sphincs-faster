@@ -80,7 +80,7 @@ def wotsPkNode (P S : Bytes) (layer tree leaf : Nat) : Node :=
       chainWith header P layer tree leaf i v 0 (W - 1)
     hashNode (P ++ addr ++ ends.flatten)
 
-/-- Unpack four secret nodes from each nine SHAKE lanes. Only the
+/-- Unpack four secret nodes from each ten SHAKE lanes. Only the
 endpoints are serialized. Keep the general path for unusual public seeds. -/
 def wotsValues (P S : Bytes) (layer tree leaf : Nat) (digits : List Nat) : Bytes :=
   let header := chainHeader P layer tree leaf

@@ -1,7 +1,7 @@
 module
 
 public import Proof.Quantum.Compat.HashScheme
-public import Proof.Spec.Twin
+public import Scheme.Spec
 public import Proof.Generic.Definitions
 public import Proof.Quantum.Games.Honest
 

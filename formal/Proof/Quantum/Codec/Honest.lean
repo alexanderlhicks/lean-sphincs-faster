@@ -12,7 +12,7 @@ set_option backward.isDefEq.respectTransparency false
 
 For any hashes `H` that agree with two fixed functions `f`, `T` of the proofs
 (`Spec.HashesAgree`), the honest party of the byte game, `honest p s H` (key generation, signer and
-verifier of `Proof/Spec/Twin.lean`), is the proofs' typed algorithms under `f` and `T` in the byte
+verifier of `Scheme/Core/Reference.lean`), is the proofs' typed algorithms under `f` and `T` in the byte
 encoding: the public key is the encoding of the typed one (`honest_pk`), every signing answer is
 the encoding of the typed signer's (`honest_sign`), and the verifier accepts exactly the byte strings
 of `SIG` bytes whose decoding the typed verifier accepts (`honest_verify`). The verifier statement

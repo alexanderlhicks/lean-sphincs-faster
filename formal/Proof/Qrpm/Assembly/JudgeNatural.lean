@@ -1,6 +1,6 @@
 module
 
-public import Proof.Spec.Twin
+public import Scheme.Spec
 
 @[expose] public section
 

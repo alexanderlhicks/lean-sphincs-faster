@@ -4,7 +4,7 @@ public import Proof.Quantum.Games.Private
 
 @[expose] public section
 
-/-! The blocks of `Proof/Spec/Twin.lean` under `Matched` (the fields of `Matches` that do not
+/-! The blocks of `Scheme/Core/Reference.lean` under `Matched` (the fields of `Matches` that do not
 mention the PRF): at the seed `s` and the hashes `H` they
 return the values of the same blocks at the seed `zeros` and the hashes `hashes G P k' T`, whose
 values have the lengths the scheme expects. Every Keccak-256 input of these blocks has a length

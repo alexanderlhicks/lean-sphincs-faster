@@ -206,15 +206,11 @@ def forsSign (P S : Bytes) (tree leaf : Nat) (indices : List Nat) : F (Bytes × 
   let key ← th H P (adrs 0 tree FORS_ROOTS leaf) roots
   pure (key, sig)
 
-/-- Recover the root of one FORS tree from its opening. -/
-def forsOpeningRoot (P : Bytes) (tree leaf c s : Nat) (opening : Bytes) : F Bytes := do
-  let node := forsNode H P tree leaf c
-  let leafHash ← node 0 s (opening.take N)
-  climb node leafHash s (chunks (opening.drop N) N)
-
 def forsPkFromSig (P : Bytes) (tree leaf : Nat) (indices : List Nat) (sig : Bytes) : F Bytes := do
   let roots ← (indices.zip (chunks sig ((A + 1) * N))).zipIdx.mapM fun ((s, opening), c) ↦ do
-    forsOpeningRoot H P tree leaf c s opening
+    let node := forsNode H P tree leaf c
+    let leafHash ← node 0 s (opening.take N)
+    climb node leafHash s (chunks (opening.drop N) N)
   th H P (adrs 0 tree FORS_ROOTS leaf) roots.flatten
 
 /-! ### Message digest -/

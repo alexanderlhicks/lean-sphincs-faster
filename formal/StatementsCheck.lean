@@ -1493,21 +1493,21 @@ fun sk =>
 
 example : leanSphincs.Spec.Bytes = List UInt8 := rfl
 example : leanSphincs.Model.KeccakState = Vector UInt64 25 := rfl
-example : leanSphincs.Spec.N = 18 := rfl
-example : leanSphincs.Spec.LAYERS = [5, 5, 18] := rfl
-example : leanSphincs.Spec.K = 16 := rfl
+example : leanSphincs.Spec.N = 20 := rfl
+example : leanSphincs.Spec.LAYERS = [5, 5, 20] := rfl
+example : leanSphincs.Spec.K = 17 := rfl
 example : leanSphincs.Spec.A = 10 := rfl
-example : leanSphincs.Spec.V = 36 := rfl
+example : leanSphincs.Spec.V = 40 := rfl
 example : leanSphincs.Spec.W = 16 := rfl
-example : leanSphincs.Spec.T = 340 := rfl
-example : leanSphincs.Spec.MSG_LEN = 36 := rfl
-example : leanSphincs.Spec.SIG = 5646 := rfl
+example : leanSphincs.Spec.T = 375 := rfl
+example : leanSphincs.Spec.MSG_LEN = 40 := rfl
+example : leanSphincs.Spec.SIG = 6772 := rfl
 example : leanSphincs.Spec.ATTEMPTS = 4294967296 := rfl
-example : leanSphincs.Spec.Profile.standard.limit = 340000 := rfl
-example : leanSphincs.Spec.Profile.automated.limit = 32610000 := rfl
+example : leanSphincs.Spec.Profile.standard.limit = 130687 := rfl
+example : leanSphincs.Spec.Profile.automated.limit = 33981680 := rfl
 example : leanSphincs.Spec.TAG = "leanSPHINCS".toUTF8.toList := rfl
-example : leanSphincs.Spec.CONTEXT = "leanSPHINCS:n18:h5.5.18:k16a10w16v36T340".toUTF8.toList := rfl
-example : leanSphincs.Spec.FRAME = [0x00, 0x28] ++ "leanSPHINCS:n18:h5.5.18:k16a10w16v36T340".toUTF8.toList := rfl
+example : leanSphincs.Spec.CONTEXT = "leanSPHINCS:160-v1".toUTF8.toList := rfl
+example : leanSphincs.Spec.FRAME = [0x00, 0x12] ++ "leanSPHINCS:160-v1".toUTF8.toList := rfl
 example : (leanSphincs.Spec.CHAIN, leanSphincs.Spec.WOTS_PK, leanSphincs.Spec.TREE, leanSphincs.Spec.FORS_TREE,
     leanSphincs.Spec.FORS_ROOTS, leanSphincs.Spec.WOTS_PRF, leanSphincs.Spec.FORS_PRF, leanSphincs.Spec.ENCODING,
     leanSphincs.Spec.SURROGATE, leanSphincs.Spec.KEYS) = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9) := rfl

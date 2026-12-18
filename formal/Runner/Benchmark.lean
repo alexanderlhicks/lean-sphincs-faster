@@ -275,7 +275,7 @@ private def benchFors : IO Unit := do
   checkForsStreams
   let P := (List.range N).map Nat.toUInt8
   let S := (List.range 32).map Nat.toUInt8
-  let indices := [0, 1, 2, 3, 4, 7, 8, 67, 68, 69, 511, 512, 1019, 1020, 1022, 1023]
+  let indices := [0, 1, 2, 3, 4, 7, 8, 67, 68, 69, 511, 512, 1019, 1020, 1021, 1022, 1023]
   for xs in [indices, [1024, 0, 0]] do
     unless Fast.forsSign P S 257 31 xs == Id.run (Gen.forsSign Fast.hashes P S 257 31 xs) do
       throw (IO.userError "FORS root or opening mismatch")

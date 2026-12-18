@@ -1,13 +1,14 @@
 module
 
 public import Proof.Spec.CountBlocks
+public import Proof.Spec.BridgeKeygen
 
 @[expose] public section
 
 /-!
 # Every hash input of leanSPHINCS has at most 842 bytes
 
-Key generation, signing and verification (`Proof/Spec/Twin.lean`, the text of `Scheme/Spec.lean`
+Key generation, signing and verification (`Scheme/Core/Reference.lean`, the text of `Scheme/Spec.lean`
 with its two hashes as parameters) are run with hash functions that record every call (`logged`),
 including calls whose answers are discarded. Every recorded call is in the range: Keccak-256 of at
 most `842` bytes, SHAKE256 of at most `74` bytes read to at most `20,480` bytes. This holds for
@@ -235,8 +236,9 @@ theorem toChunks_mem_le (n : ℕ) (hn : 0 < n) :
       · have := List.length_pos_of_ne_nil hx0
         exact toChunks_mem_le n hn k (x.drop n) (by rw [List.length_drop]; omega) c hc
 
-theorem chunks_mem_le {n : ℕ} (hn : 0 < n) (x : Bytes) : ∀ c ∈ chunks x n, c.length ≤ n :=
-  toChunks_mem_le n hn x.length x le_rfl
+theorem chunks_mem_le {n : ℕ} (hn : 0 < n) (x : Bytes) : ∀ c ∈ chunks x n, c.length ≤ n := by
+  rw [chunks_eq_toChunks]
+  exact toChunks_mem_le n hn x.length x le_rfl
 
 /-- A list of at most `c · n` elements has at most `c` chunks. -/
 theorem toChunks_length_le (n : ℕ) (hn : 0 < n) :
@@ -259,8 +261,9 @@ theorem toChunks_length_le (n : ℕ) (hn : 0 < n) :
       omega
 
 theorem chunks_length_le {n : ℕ} (hn : 0 < n) {c : ℕ} {x : Bytes} (hx : x.length ≤ c * n) :
-    (chunks x n).length ≤ c :=
-  toChunks_length_le n hn c x hx
+    (chunks x n).length ≤ c := by
+  rw [chunks_eq_toChunks]
+  exact toChunks_length_le n hn c x hx
 
 /-- The concatenation of at most `c` lists of at most `n` elements each. -/
 theorem flatten_le {l : List Bytes} {c n : ℕ} (hc : l.length ≤ c) (h : ∀ x ∈ l, x.length ≤ n) :

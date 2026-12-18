@@ -9,7 +9,7 @@ public import Proof.Spec.CountVerify
 
 /-! # The final verifier as classical reads of the digest oracle
 
-`verifyOC pk f` is the byte verifier of `Proof/Spec/Twin.lean` with each Keccak-256 call one
+`verifyOC pk f` is the byte verifier of `Scheme/Core/Reference.lean` with each Keccak-256 call one
 classical read of the digest oracle `H : Address → DigestResponse` at the address of the input
 (`readHashes`). Verification makes no SHAKE256 call.
 

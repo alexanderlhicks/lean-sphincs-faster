@@ -170,7 +170,7 @@ theorem shake256With_eq {m : Type → Type} [Monad m] [LawfulMonad m]
         else absorbWith π shakePadFirst (data.length / 136 - 1) s (data.drop 136))
       let blocks ← squeezeWith π ((outputBytes - 1) / rate) state
       pure (Vector.ofFn fun j : Fin outputBytes ↦ (blocks.flatMap Vector.toList).getD j.val 0)) := by
-  rw [shake256With, absorbWith_zero, bind_assoc]
+  simp only [shake256With, absorbWith_zero, bind_assoc, readPrefix_eq]
 
 /-! ## Capacities: first inputs against later inputs -/
 

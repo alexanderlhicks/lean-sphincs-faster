@@ -200,7 +200,10 @@ private theorem openFors_eq (P : Bytes) (tree keypair c s : Nat) (opening : Span
       (forsIndex c) s
       (chainStep (withHeight (singleInit (treePrefix P 0 tree FORS_TREE keypair).toArray) 0)
         (opening.take N).node (forsIndex c 0 s)) ((opening.drop N).chunks N)) =
-      Gen.forsOpeningRoot hashes P tree keypair c s opening.toBytes := by
+      (do
+        let node := Gen.forsNode hashes P tree keypair c
+        let leafHash ← node 0 s (opening.toBytes.take N)
+        Gen.climb node leafHash s (Spec.chunks (opening.toBytes.drop N) N) : Id Bytes) := by
   have htake : (opening.take N).toBytes.length = N := by
     rw [Span.toBytes_length]
     change min opening.size N = N
