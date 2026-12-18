@@ -37,7 +37,7 @@ theorem le_verifier_of_win {scheme : SignatureScheme Seed PK SK M Sig} {V : ℕ}
     (hV : AcceptCost scheme V) (σ : Equiv.Perm KeccakState) (adversary : PK →
       OracleComp (RandomPermutationOracles + (M →ₒ Option Sig)) (M × Sig))
     (r : Bool × QueryCounts)
-    (hr : r ∈ support (simulateQ (permutationImpl σ) (forgeryGame scheme adversary)))
+    (hr : r ∈ support (simulateQ (permutationImpl σ) (SingleUser.forgeryGame scheme adversary)))
     (hw : r.1 = true) : V ≤ r.2 .verifier := by
   rw [forgeryGame_eq] at hr
   simp only [countedTail, simulateQ_bind, simulateQ_pure, support_bind, support_pure,
@@ -56,18 +56,15 @@ theorem stronglyUnforgeable_directVerifier {scheme : SignatureScheme Seed PK SK 
     {maxSignings slack securityBits V : ℕ}
     (h : StronglyUnforgeableOnPaths scheme maxSignings slack securityBits)
     (hV : AcceptCost scheme V) (hslack : slack ≤ V) :
-    StronglyUnforgeable scheme maxSignings {.direct, .verifier} securityBits := by
-  intro q _ adversary hN hq
-  have hN' := (OracleComp.prEvent_eq_one_iff _ _).mp hN
-  have hq' := (OracleComp.prEvent_eq_one_iff _ _).mp hq
+    SingleUser.StronglyUnforgeable scheme maxSignings {.direct, .verifier} securityBits := by
+  intro q _ adversary
   have hsum : ∀ r : Bool × QueryCounts,
       ∑ kind ∈ ({.direct, .verifier} : Finset QueryKind), r.2 kind =
         r.2 .direct + r.2 .verifier := fun r ↦ Finset.sum_pair (by decide)
-  have hadv : advantage scheme adversary =
-      Pr{let r ← runWithRandomPermutation (forgeryGame scheme adversary)}[
+  have hadv : SingleUser.advantage scheme maxSignings {.direct, .verifier} q adversary =
+      Pr{let r ← runWithRandomPermutation (SingleUser.forgeryGame scheme adversary)}[
         r.1 = true ∧ r.2 .direct + r.2 .verifier ≤ q ∧ r.2 .sign ≤ maxSignings] :=
-    prEvent_congr_of_support _ _ _ fun r hr ↦
-      ⟨fun hw ↦ ⟨hw, hsum r ▸ hq' r hr, hN' r hr⟩, And.left⟩
+    prEvent_congr_of_support _ _ _ fun r _ ↦ by rw [hsum r]
   rw [hadv]
   by_cases hVq : V ≤ q
   · calc
@@ -84,7 +81,7 @@ theorem stronglyUnforgeable_directVerifier {scheme : SignatureScheme Seed PK SK 
       _ ≤ (q : ℝ≥0∞) * (2 : ℝ≥0∞)⁻¹ ^ securityBits := by
         gcongr ?_ * _
         exact_mod_cast (by omega : q - V + slack ≤ q)
-  · refine le_trans (prEvent_runWithRandomPermutation_le _ (forgeryGame scheme adversary) _
+  · refine le_trans (prEvent_runWithRandomPermutation_le _ (SingleUser.forgeryGame scheme adversary) _
       (fun _ ↦ False) fun σ ↦ prEvent_mono_of_support _ _ _ fun r hr hw ↦ ?_) (le_trans ?_ bot_le)
     · have := le_verifier_of_win hV σ adversary r hr hw.1
       omega

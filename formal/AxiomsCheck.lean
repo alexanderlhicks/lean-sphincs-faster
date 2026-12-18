@@ -6,8 +6,21 @@ import Fast.Csimp
 A check: this file adds no axiom. It fails to build if a headline theorem, or any declaration of any
 module of the library (`Model.…`, `Scheme.…`, `Statements.…`, `Proof.…`, `Audit.…`, `HashSigTools.…` and `leanSphincs`), depends on
 an axiom other than `propext`, `Classical.choice` and `Quot.sound`: for instance the `sorryAx` of
-`sorry` or the `Lean.ofReduceBool` of `native_decide`.
+`sorry` or the `Lean.ofReduceBool` of `native_decide`. It also checks that the scheme's executable
+algorithms (`Spec.keygen`, `Spec.sign`, `Spec.verify`) do not depend on `Classical.choice`.
 -/
+
+/-- info: 'leanSphincs.Spec.keygen' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms leanSphincs.Spec.keygen
+
+/-- info: 'leanSphincs.Spec.sign' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms leanSphincs.Spec.sign
+
+/-- info: 'leanSphincs.Spec.verify' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms leanSphincs.Spec.verify
 
 /-- info: 'leanSphincs.unforgeabilityStandardUsers' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
@@ -16,6 +29,14 @@ an axiom other than `propext`, `Classical.choice` and `Quot.sound`: for instance
 /-- info: 'leanSphincs.unforgeabilityAutomatedUsers' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms leanSphincs.unforgeabilityAutomatedUsers
+
+/-- info: 'leanSphincs.multiUserUnforgeabilityStandardSignMode' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms leanSphincs.multiUserUnforgeabilityStandardSignMode
+
+/-- info: 'leanSphincs.multiUserUnforgeabilityAutomatedSignMode' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms leanSphincs.multiUserUnforgeabilityAutomatedSignMode
 
 /-- info: 'leanSphincs.fixedCostsStandardUsers' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
@@ -65,6 +86,30 @@ an axiom other than `propext`, `Classical.choice` and `Quot.sound`: for instance
 #guard_msgs (whitespace := lax) in
 #print axioms leanSphincs.Implementation.prepared_sign_eq_reviewed
 
+/-- info: 'leanSphincs.seedRecoveryStandardUsers' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms leanSphincs.seedRecoveryStandardUsers
+
+/-- info: 'leanSphincs.seedRecoveryAutomatedUsers' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms leanSphincs.seedRecoveryAutomatedUsers
+
+/-- info: 'leanSphincs.qrpmUnforgeabilityStandard' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms leanSphincs.qrpmUnforgeabilityStandard
+
+/-- info: 'leanSphincs.qrpmUnforgeabilityAutomated' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms leanSphincs.qrpmUnforgeabilityAutomated
+
+/-- info: 'leanSphincs.multiUserQrpmUnforgeabilityStandard' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms leanSphincs.multiUserQrpmUnforgeabilityStandard
+
+/-- info: 'leanSphincs.multiUserQrpmUnforgeabilityAutomated' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms leanSphincs.multiUserQrpmUnforgeabilityAutomated
+
 open Lean in
 run_cmd do
   let env ← getEnv
@@ -79,14 +124,14 @@ run_cmd do
   unless bad.isEmpty do
     throwError m!"declarations with axioms outside propext, Classical.choice, Quot.sound: {bad.toList}"
 
-/-- info: 'leanSphincs.Audit28e21de.Spec.keygen_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+/-- info: 'leanSphincs.Auditda3cf13.Spec.keygen_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms leanSphincs.Audit28e21de.Spec.keygen_eq
+#print axioms leanSphincs.Auditda3cf13.Spec.keygen_eq
 
-/-- info: 'leanSphincs.Audit28e21de.Spec.sign_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+/-- info: 'leanSphincs.Auditda3cf13.Spec.sign_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms leanSphincs.Audit28e21de.Spec.sign_eq
+#print axioms leanSphincs.Auditda3cf13.Spec.sign_eq
 
-/-- info: 'leanSphincs.Audit28e21de.Spec.verify_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+/-- info: 'leanSphincs.Auditda3cf13.Spec.verify_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms leanSphincs.Audit28e21de.Spec.verify_eq
+#print axioms leanSphincs.Auditda3cf13.Spec.verify_eq

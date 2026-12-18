@@ -19,7 +19,7 @@ namespace leanSphincs.Spec
 
 open Model Rpm
 
-/-- The verifier accepts only a message of 36 bytes and a signature of `SIG` bytes. -/
+/-- The verifier accepts only a message of 40 bytes and a signature of `SIG` bytes. -/
 theorem verify_lengths (H : Hashes Id) (pk m sig : Bytes)
     (h : Id.run (Gen.verify H pk m sig) = true) : m.length = MSG_LEN ∧ sig.length = SIG := by
   unfold Gen.verify at h
@@ -110,7 +110,8 @@ theorem stronglyUnforgeable_of_rpm (p : Profile) {slack securityBits : ℕ}
 
 /-- Correctness of the proofs' scheme is correctness of the scheme of `Scheme/Spec.lean`. -/
 theorem correct_of_rpm (p : Profile) {failure : ℕ → ℝ≥0∞}
-    (h : Correct (@rpmScheme p.params) failure) : Correct (scheme p) failure := by
+    (h : Transfer.CorrectOnPaths (@rpmScheme p.params) failure) :
+    Transfer.CorrectOnPaths (scheme p) failure := by
   refine (encoding p).correct (fun r hr ↦ ?_) (fun σ pk m r signature' hc ↦ ?_) h
   · exact Option.map_eq_none_iff.mp hr
   · dsimp only [encoding] at hc ⊢

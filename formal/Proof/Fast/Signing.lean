@@ -48,8 +48,8 @@ theorem prepareUsing_eq (parallel : Bool) (seed : Bytes) (height : Nat) :
       Id.run (Gen.keygen hashes seed height) := by
   unfold prepareUsing Gen.keygen
   simp only [Bind.bind, Pure.pure, Id.run, mapM_id]
-  have hs := shake_length (TAG ++ List.replicate 6 0 ++ be 1 height ++ adrs 0 0 KEYS ++ seed) (N + 32)
-  generalize hashes.shake256 (TAG ++ List.replicate 6 0 ++ be 1 height ++ adrs 0 0 KEYS ++ seed) (N + 32) = material at hs ⊢
+  have hs := shake_length (TAG ++ List.replicate 8 0 ++ be 1 height ++ adrs 0 0 KEYS ++ seed) (N + 32)
+  generalize hashes.shake256 (TAG ++ List.replicate 8 0 ++ be 1 height ++ adrs 0 0 KEYS ++ seed) (N + 32) = material at hs ⊢
   let P := material.take N
   have hP : P.length = N := by
     change (material.take N).length = N
@@ -58,13 +58,13 @@ theorem prepareUsing_eq (parallel : Bool) (seed : Bytes) (height : Nat) :
     rw [hs]
     omega
   rw [← wotsLevels_eq P seed 2 0 height parallel hP]
-  by_cases hh : height < 18 <;>
+  by_cases hh : height < 20 <;>
     simp only [hh, ↓reduceIte, Prod.map, id, PreparedKey.toSecretKey, nodeAt_eq, writeLevels,
       List.map_map, Array.toList_map, Function.comp_def] <;> rfl
 
 theorem prepare_eq (seed : Bytes) (height : Nat) :
     (prepare seed height).map id PreparedKey.toSecretKey = Id.run (Gen.keygen hashes seed height) :=
-  prepareUsing_eq (height ≥ 18) seed height
+  prepareUsing_eq (height ≥ 20) seed height
 
 private theorem forsLevels_eq (P : Bytes) (tree keypair c : Nat) (xs : List Node)
     (hP : P.length = N) :
@@ -83,7 +83,7 @@ private theorem forsLevels_eq (P : Bytes) (tree keypair c : Nat) (xs : List Node
   rintro ⟨v, j⟩ _
   have h := leafHash_eq P (writeNode v) 0 tree FORS_TREE keypair 0 (forsIndex c 0 j)
     hP (writeNode_length v)
-  rw [readNode_writeNode] at h
+  rw [readNode_writeNode, chainStep_mask] at h
   exact h
 
 private def forsMaterial (input : Bytes) : List Bytes :=
@@ -106,7 +106,7 @@ private theorem forsSigningOpening_eq (P : Bytes) (tree keypair c s : Nat)
       referenceForsOpening P tree keypair c s (forsMaterial input) := by
   unfold forsSigningOpening referenceForsOpening forsMaterial
   simp only [Fors.treeOpening_eq, Fors.opening, Fors.row, Id.run, nodeAt_eq]
-  rw [show 2 ^ A * N = 2 ^ A / 4 * 72 by decide, chunks_starts,
+  rw [show 2 ^ A * N = 2 ^ A / 4 * 80 by decide, chunks_starts,
     Fors.secret_eq, Fors.leaves_eq, Fors.single_initial, forsLevels_eq P tree keypair c _ hP]
 
 private theorem referenceForsOpening_eq (P : Bytes) (tree keypair c s : Nat)

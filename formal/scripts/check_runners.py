@@ -51,8 +51,8 @@ def corpus_cases(cases_path: Path, expected_path: Path):
 def standard_signing_cases(cases):
     """Regenerate the standard-profile Python vector from Tests/Spec.lean."""
     seed = bytes(range(0x80, 0xa0)).hex()
-    message = bytes(range(0xa0, 0xc4)).hex()
-    pk = "44912ee3d24337b15f6a4a72f5a7660a52498f47d487be44cb276ae40de787f98b48a2d3"
+    message = bytes(range(0xa0, 0xc8)).hex()
+    pk = "4b63438300850703518aa350eae47e8f786ec3f6759fa3bee2fadfab29a18c6a067d5ec9a48c4e48"
     for request, expected in cases:
         if (expected is True and request["op"] == "verify" and request["pk"] == pk
                 and request["message"] == message):
@@ -64,8 +64,7 @@ def standard_signing_cases(cases):
 
 
 def python_verification_cases(cases, mutations, seed):
-    sys.path.insert(0, str(FORMAL.parent / "evm"))
-    import gen
+    from pysphincs import sphincs
 
     requests = [request for request, _ in cases if request["op"] == "verify"]
     valid = [request for request, expected in cases if request["op"] == "verify" and expected is True]
@@ -81,7 +80,7 @@ def python_verification_cases(cases, mutations, seed):
         data[index] ^= 1 << rng.randrange(8)
         request[field] = data.hex()
         requests.append(request)
-    return [(request, gen.sphincs.verify(*(bytes.fromhex(request[field]) for field in fields)))
+    return [(request, sphincs.verify(*(bytes.fromhex(request[field]) for field in fields)))
             for request in requests]
 
 
@@ -129,23 +128,24 @@ def check_solidity(cases, quiet=False):
         for folder in ("src", "test", "cache"):
             (root / folder).mkdir()
         shutil.copyfile(evm / "foundry.toml", root / "foundry.toml")
-        shutil.copyfile(evm / "src/LeanSphincs.sol", root / "src/LeanSphincs.sol")
+        shutil.copyfile(evm / "src/ILeanSphincs.sol", root / "src/ILeanSphincs.sol")
         shutil.copyfile(FORMAL / "scripts/RunnerDifferential.t.sol", root / "test/RunnerDifferential.t.sol")
+        initcode = bytes.fromhex((evm / "bytecode/leansphincs_initcode.hex").read_text().strip().removeprefix("0x"))
+        (root / "cache/initcode.bin").write_bytes(initcode)
+        toml = root / "foundry.toml"
+        toml.write_text(toml.read_text().replace('path = "./bytecode"', 'path = "./cache"'))
         count = 0
         with (root / "cache/differential.bin").open("wb") as stream:
             for request, result in cases:
                 if request["op"] != "verify":
                     continue
                 pk, message, signature = (bytes.fromhex(request[field]) for field in ("pk", "message", "signature"))
-                # The typed Solidity ABI always represents a 36-byte key and message.
-                if len(pk) != 36 or len(message) != 36:
-                    continue
-                stream.write(pk[:18].ljust(32, b"\0") + pk[18:].ljust(32, b"\0"))
-                stream.write(message[:32] + message[32:].ljust(32, b"\0"))
-                stream.write(int(result).to_bytes(32, "big") + len(signature).to_bytes(32, "big") + signature)
+                stream.write(int(result).to_bytes(32, "big") + len(pk).to_bytes(32, "big") +
+                             len(message).to_bytes(32, "big") + len(signature).to_bytes(32, "big"))
+                stream.write(pk + message + signature)
                 count += 1
         if not quiet:
-            print(f"Solidity typed ABI differential verification on {count} cases", flush=True)
+            print(f"EVM verifier (evm/bytecode) differential verification on {count} cases", flush=True)
         run = subprocess.run(["forge", "test", "--offline", "--color", "never"], cwd=root,
                              capture_output=True, text=True)
         if not quiet or run.returncode:
@@ -173,7 +173,7 @@ def main():
     parser.add_argument("--python-mutations", type=int, default=0,
                         help="compare Fast Lean with sphincs.py, adding this many seeded bit mutations")
     parser.add_argument("--seed", type=int, default=829, help="seed for bit mutations")
-    parser.add_argument("--solidity", action="store_true", help="compare Fast Lean with the typed Solidity verifier")
+    parser.add_argument("--solidity", action="store_true", help="compare Fast Lean with the assembled EVM verifier (evm/bytecode)")
     args = parser.parse_args()
     if (args.cases is None) != (args.expected is None):
         parser.error("--cases and --expected must be supplied together")

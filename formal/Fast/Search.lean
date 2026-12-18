@@ -11,24 +11,26 @@ open Spec FastKeccak
 
 abbrev Result := Option (Bytes × Nat × List Nat)
 
-/-- The high 16 bytes of R are constant until the low 16-bit counter wraps.
-The usual 132-byte input needs Keccak padding in the final rate lane. -/
+/-- The high 18 bytes of R are constant until the low 16-bit counter wraps.
+The usual input is 120 bytes, one block. -/
 def template (sk : SecretKey) (m : Bytes) (high : Nat) : Packed :=
-  singleInit (padSingle (be 16 high ++ [0, 0] ++ sk.P ++ sk.root ++ FRAME ++ m))
+  singleInit (padSingle (be 18 high ++ [0, 0] ++ sk.P ++ sk.root ++ FRAME ++ m))
 
+/-- The low two bytes of R are input bytes 18 and 19, in the upper half of lane 2. -/
 @[inline] def setLow (block : Packed) (low : Nat) : Packed :=
-  { block with a02 := (low / 256).toUInt8.toUInt64 |||
-    (low.toUInt8.toUInt64 <<< 8) ||| block.a02 }
+  { block with a02 := ((low / 256).toUInt8.toUInt64 <<< 16) |||
+    (low.toUInt8.toUInt64 <<< 24) ||| block.a02 }
 
-/-- Digest bytes 20–23 encode the hypertree index. Its top layer is
+/-- Digest bytes 22–26 encode the hypertree index. Its top layer is
 above two five-bit layers. The FORS indices are irrelevant to this test. -/
 def topLeaf (s : Packed) : Nat :=
-  let x := (s.a02 >>> 32).toUInt8.toNat
-  let y := (s.a02 >>> 40).toUInt8.toNat
-  let z := (s.a02 >>> 48).toUInt8.toNat
-  let w := (s.a02 >>> 56).toUInt8.toNat
-  let index := (256 * (256 * x + y) + z) % 8388608 * 32 + w % 32
-  index / 1024 % 262144
+  let x := (s.a02 >>> 48).toUInt8.toNat
+  let y := (s.a02 >>> 56).toUInt8.toNat
+  let z := s.a03.toUInt8.toNat
+  let w := (s.a03 >>> 8).toUInt8.toNat
+  let v := (s.a03 >>> 16).toUInt8.toNat
+  let index := (256 * (256 * (256 * x + y) + z) + w) % 33554432 * 32 + v % 32
+  index / 1024 % 1048576
 
 def batch (block : Packed) (low : Nat) : Eight Nat :=
   let counters : Eight Nat := ⟨⟨low, low + 1, low + 2, low + 3⟩,
@@ -72,8 +74,8 @@ open Spec
 /-- Full-height keys normally succeed immediately. Avoid speculative
 permutations for them, short searches and nonstandard input sizes. -/
 def randomizer (sk : SecretKey) (m : Bytes) (limit start : Nat) : Search.Result :=
-  if sk.b < 18 ∧ 8 ≤ limit ∧ start < 2 ^ (8 * N) ∧
-      N + sk.P.length + sk.root.length + FRAME.length + m.length = 132 then
+  if sk.b < 20 ∧ 8 ≤ limit ∧ start < 2 ^ (8 * N) ∧
+      N + sk.P.length + sk.root.length + FRAME.length + m.length = 120 then
     Search.loop sk m limit start (Search.template sk m (start / 65536))
   else Id.run (Gen.randomizer hashes sk m limit start)
 

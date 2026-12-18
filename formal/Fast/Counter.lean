@@ -18,32 +18,35 @@ def wordNibbles (w : UInt64) (tail : List Nat) : List Nat :=
   prependNibbles (w >>> 32).toUInt8 <| prependNibbles (w >>> 40).toUInt8 <|
   prependNibbles (w >>> 48).toUInt8 <| prependNibbles (w >>> 56).toUInt8 tail
 
-/-- The first 18 digest bytes give 36 digits, high nibble first. -/
+/-- The first 20 digest bytes give 40 digits, high nibble first. -/
 def digestDigits (d : Keccak.Digest256) : List Nat :=
   wordNibbles d[0] <| wordNibbles d[1] <|
-    prependNibbles d[2].toUInt8 (prependNibbles (d[2] >>> 8).toUInt8 [])
+    prependNibbles d[2].toUInt8 <| prependNibbles (d[2] >>> 8).toUInt8 <|
+    prependNibbles (d[2] >>> 16).toUInt8 (prependNibbles (d[2] >>> 24).toUInt8 [])
 
 def digits (P : Bytes) (layer tree leaf : Nat) (M counter : Bytes) : List Nat :=
   digestDigits (keccak256Short (P ++ adrs layer tree ENCODING leaf ++ M ++ counter))
 
-/-- The four big-endian counter bytes start at byte 58, in lane seven. -/
+/-- The four big-endian counter bytes are input bytes 62–65: the first two end lane 7 and the
+last two start lane 8, followed by the first padding byte. -/
 def setCounter (block : Packed) (c : Nat) : Packed :=
   { block with
     a07 := block.a07 |||
-      ((c >>> 24).toUInt8.toUInt64 <<< 16) ||| ((c >>> 16).toUInt8.toUInt64 <<< 24) |||
-      ((c >>> 8).toUInt8.toUInt64 <<< 32) ||| (c.toUInt8.toUInt64 <<< 40) ||| 0x1000000000000
+      ((c >>> 24).toUInt8.toUInt64 <<< 48) ||| ((c >>> 16).toUInt8.toUInt64 <<< 56)
+    a08 := block.a08 |||
+      (c >>> 8).toUInt8.toUInt64 ||| (c.toUInt8.toUInt64 <<< 8) ||| 0x10000
     a16 := 0x8000000000000000 }
 
 /-- Use the general hash when a caller supplies nonstandard input lengths. -/
 def counterTemplate (data : Bytes) : Sum Packed Bytes :=
-  if data.length = 58 then .inl (singleInit data.toArray) else .inr data
+  if data.length = 62 then .inl (singleInit data.toArray) else .inr data
 
 def counterDigest (template : Sum Packed Bytes) (c : Nat) : Keccak.Digest256 :=
   match template with
   | .inl block => packedDigest (permute (setCounter block c))
   | .inr data => keccak256Short (data ++ be 4 c)
 
-/-- A failed counter needs only the sum of the 36 nibbles. -/
+/-- A failed counter needs only the sum of the 40 nibbles. -/
 def weights : Array Nat := Array.ofFn fun i : Fin 256 ↦ i.val / 16 + i.val % 16
 
 @[inline] def byteWeight (b : UInt8) : UInt16 :=
@@ -55,9 +58,10 @@ def weights : Array Nat := Array.ofFn fun i : Fin 256 ↦ i.val / 16 + i.val % 1
   byteWeight (w >>> 32).toUInt8 + byteWeight (w >>> 40).toUInt8 +
   byteWeight (w >>> 48).toUInt8 + byteWeight (w >>> 56).toUInt8
 
-/-- The sum of 36 base-16 digits is at most 540. -/
+/-- The sum of 40 base-16 digits is at most 600. -/
 def laneWeight (a b c : UInt64) : Nat :=
-  (wordWeight a + wordWeight b + byteWeight c.toUInt8 + byteWeight (c >>> 8).toUInt8).toNat
+  (wordWeight a + wordWeight b + byteWeight c.toUInt8 + byteWeight (c >>> 8).toUInt8 +
+    byteWeight (c >>> 16).toUInt8 + byteWeight (c >>> 24).toUInt8).toNat
 
 def digestWeight (d : Keccak.Digest256) : Nat :=
   laneWeight d[0] d[1] d[2]

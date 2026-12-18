@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Check that Audit/Pin28e21de/ is the audited scheme, word for word.
+"""Check that Audit/Pinda3cf13/ is the scheme at upstream commit da3cf13, word for word.
 
 Each copy differs from its original only by a header comment, its imports of the other copies and the
-namespace `leanSphincs.Audit28e21de`. This script undoes those three edits and compares the git blob ID of
-the result with the original's, which anyone can read with `git rev-parse 28e21de:formal/Scheme/Spec.lean`.
+namespace `leanSphincs.Auditda3cf13`. This script undoes those three edits and compares the git blob ID of
+the result with the original's, which anyone can read with `git rev-parse da3cf13:formal/Scheme/Spec.lean`.
 """
 
 import hashlib
@@ -12,11 +12,11 @@ import re
 import sys
 
 FORMAL = Path(__file__).resolve().parents[1]
-PIN = "28e21de"
+PIN = "da3cf13"
 ORIGINALS = {  # git blob IDs at the audit pin
     "Keccak": "c25b6ef3bcfd87c31433f094d00cf9d3b261d43e",
     "Shake": "0a6f72a892ae42add88f55caf60730fb282a79b7",
-    "Spec": "e0a05f3f0523de74b735e7e696c282b4bf7a1022",
+    "Spec": "91c472d7ed24c3b42b595a7b370a339a35683d35",
 }
 HEADER = re.compile(r"/-! Verbatim copy of `formal/Scheme/\w+\.lean` at audit pin `" + PIN + r"`.*?-/\n\n", re.S)
 

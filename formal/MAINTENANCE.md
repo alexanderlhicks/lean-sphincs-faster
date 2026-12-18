@@ -8,19 +8,19 @@
 | `scripts/CheckReferenceImports.lean`, `scripts/CheckFastImports.lean`, using the policy in `vendor/hashsig-tools/HashSigTools/Runner/ImportPolicy.lean` | `Formal` | a runner imports a module outside its allowed graph, links an `@[extern]` or `@[implemented_by]` override (other than Lean's generated constructor index), or the reference runner links a `@[csimp]` substitution |
 | `Tests/ReferenceRunnerCalls.lean`, `Tests/FastRunnerCalls.lean`, `Tests/Csimp.lean` | `Formal` (`lake build`) | a runner's compiled code reaches the other runner's Keccak permutation, or an `@[csimp]` substitution in `Fast/Csimp.lean` does not take effect or no longer replaces the reference expression it names |
 | `python3 -m hashsig_tools.linkcheck ref fast fast-native` | `Formal` | an executable contains a symbol defined by an archive outside the Lean toolchain |
-| `scripts/check_audit_copy.py` | `Formal` | `Audit/Pin28e21de/` is no longer the audited text |
+| `scripts/check_audit_copy.py` | `Formal` | `Audit/Pinda3cf13/` is no longer the text at the audit pin |
 | `scripts/check_runners.py` on `Tests/RunnerCorpus.jsonl` and `Tests/SigningSearches.jsonl` | `Formal` | either native runner gives a different answer, uses over 128 MiB, or takes over 1 s to start. With `--standard-signing`, the fast runner also prepares the standard-profile key from `Tests/Spec.lean`, serially and with `--parallel`, and must reproduce its signature byte for byte in both |
-| `scripts/fuzz_sign.py`, `scripts/fuzz_verify.py` | `Formal differential campaign`: nightly with the date as seed, by hand with any seed, and a short run on pull requests that change the campaign | fast Lean, the reference runner, `evm/sphincs.py` and leanVM bindings 0.23.0 disagree on a public key, a signature, a refusal or a verdict; or a verifier exit goes unreached |
+| `scripts/fuzz_sign.py`, `scripts/fuzz_verify.py` | `Formal differential campaign`: nightly with the date as seed, by hand with any seed, and a short run on pull requests that change the campaign | fast Lean, the reference runner, `evm/sphincs.py` and leanVM bindings 0.25.0 disagree on a public key, a signature, a refusal or a verdict; or a verifier exit goes unreached |
 | automated-profile key generation | `Formal automated keygen`, weekly | the fast runner's automated public key differs from the independent fixture |
 | `scripts/worked_example.py --check` | `Formal automated keygen` | `WorkedExample.md` no longer matches the reference runner |
 | `benchVerify --trees` and `benchVerify-native --trees` | `Formal` | the shared-input leaf source or the fused lower-tree opening differs from the complete Merkle levels |
-| `benchVerify --leaves` and `benchVerify-native --leaves` | `Formal` | eight-leaf WOTS generation, with or without the per-tree templates, differs from leaf-by-leaf generation |
-| `benchVerify --fors` and `benchVerify-native --fors` | `Formal` | `Fast.forsSign` differs from the reference `Gen.forsSign` on 16 selected indices or on an out-of-range index, its SHAKE secret streams differ, an opening of one tree differs from a precomputed tree for any of the 1,024 leaves or index 1,024, or the fused signer differs from the array-based one on any of 40 tree addresses; or FORS verification's node reader, batched roots or recomputed root disagree with the scalar reader, single-opening roots or the signer |
+| `benchVerify --leaves` and `benchVerify-native --leaves` | `Formal` | WOTS leaf generation in groups of eight, serially or in parallel chunks, differs from leaf-by-leaf generation |
+| `benchVerify --fors` and `benchVerify-native --fors` | `Formal` | `Fast.forsSign` differs from the reference `Gen.forsSign` on 17 selected indices or on an out-of-range index, its SHAKE secret streams differ, an opening of one tree differs from a precomputed tree for any of the 1,024 leaves or index 1,024, or the fused signer differs from the array-based one on any of 40 tree addresses; or FORS verification's node reader, batched roots or recomputed root disagree with the scalar reader, single-opening roots or the signer |
 | `benchVerify --recovery` and `benchVerify-native --recovery` | `Formal` | four- or eight-way WOTS recovery differs from chain-by-chain recovery, or the packed address header or WOTS encoding hash differs from the byte-wise one |
 | `benchVerify --wots` and `benchVerify-native --wots` | `Formal` | batched WOTS signing values differ from scalar chain stepping, or a counter-search result does not meet the digit-sum target |
 | `benchVerify --randomizer` and `benchVerify-native --randomizer` | `Formal` | `Fast.randomizer` differs from `Gen.randomizer` on 97 standard-key messages |
 | `benchVerify --check` | by hand, on an idle core pinned with `taskset` | full verification exceeds three times the packed-permutation floor. Hosted runners are too noisy for it |
-| Solidity comparison (`fuzz_verify.py --solidity`, `check_runners.py --solidity`) | by hand: needs Foundry and solc 0.8.39 | the EVM verifier disagrees on a typed-ABI case |
+| Solidity comparison (`fuzz_verify.py --solidity`, `check_runners.py --solidity`) | by hand: needs Foundry and solc 0.8.39 | the Geas EVM verifier in `evm/bytecode/` disagrees with the fast runner |
 
 A green `Formal` run means the proofs, pins, guards and replays pass. It does not mean the throughput
 gate or the Solidity comparison passed: run those by hand before a release.
@@ -31,7 +31,7 @@ gate or the Solidity comparison passed: run those by hand before a release.
   Optimizations go in `Fast/` with a proof in `Proof/Fast/`. They never go in as hooks in the reference.
 - **Changing what the reference computes is a protocol change.** `Audit/Migration.lean` and the value pins
   in `StatementsCheck.lean` fail on purpose. Update the pins and README in the same change, and say why in
-  the commit message. Never edit `Audit/Pin28e21de/`: it is the audited text. A new audit gets a new
+  the commit message. Never edit `Audit/Pinda3cf13/`: it is the text at the audit pin. A new audit gets a new
   `Audit/Pin<commit>/` copy.
 - **Changing the reference without changing what it computes** (a clearer definition) must keep
   `Audit/Migration.lean` building, with its statements as pinned.
@@ -84,6 +84,7 @@ Build, run the import checks and replay the corpora in both before committing.
 
 The campaign treats `evm/sphincs.py` and leanVM as independent implementations. `sphincs.py` is the
 protocol authors' Python, so it is independent of the Lean code but not of the authors. leanVM bindings
-0.23.0 are the release-matched Rust implementation, and its 32-byte-seed key is the standard profile's.
-Neither implements the automated profile's key generation in reasonable time, so automated keys are
-compared through their signatures (every verifier) and the weekly fixture.
+0.25.0 (commit `9e2be15`) are the Rust implementation of the 160-bit specification, and its 32-byte-seed
+key is the standard profile's. Neither computes the automated profile's key generation in campaign time,
+so automated keys are compared through their signatures (every verifier) and the weekly fixture, whose
+public key `scripts/make_fixtures.py automated` computes once with `sphincs.py`.

@@ -5,6 +5,8 @@ public import Fast.Digest
 public import Fast.Signature
 public import Fast.Tree
 public import Fast.VerifyCompression
+public import Fast.VerifyHeader
+public import Fast.Wots
 
 @[expose] public section
 
@@ -19,14 +21,15 @@ def readNodes (sig : Span) : List Node :=
 termination_by sig.size
 decreasing_by simp only [Span.drop, N]; omega
 
-/-- The encoding hash ends with the message's last two bytes, the
-four counter bytes in signature order and the first padding byte. -/
+/-- The encoding hash input is the 42-byte header, the 20-byte message node and the
+four counter bytes in signature order (bytes 62–65), then the first padding byte. -/
 def encodingBlock (header : Packed) (value : Node) (a b c d : UInt8) : Packed :=
   { header with
-    a05 := value.lo
-    a06 := value.mid
-    a07 := value.hi.toUInt64 ||| (a.toUInt64 <<< 16) ||| (b.toUInt64 <<< 24) |||
-      (c.toUInt64 <<< 32) ||| (d.toUInt64 <<< 40) ||| 0x1000000000000
+    a05 := value.lo <<< 16
+    a06 := (value.lo >>> 48) ||| (value.mid <<< 16)
+    a07 := (value.mid >>> 48) ||| ((value.hi &&& 0xFFFFFFFF) <<< 16) ||| (a.toUInt64 <<< 48) |||
+      (b.toUInt64 <<< 56)
+    a08 := c.toUInt64 ||| (d.toUInt64 <<< 8) ||| 0x10000
     a16 := 0x8000000000000000 }
 
 def wotsDigits (P : Bytes) (layer tree leaf : Nat) (message : Node) (counter : Bytes) : List Nat :=
@@ -120,7 +123,7 @@ def layerRoot (P : Bytes) (index layer : Nat) (message : Node) (sig : Span) : Op
 
 def rootMatches (node : Node) (expected : Bytes) : Bool :=
   let root := (Span.ofBytes expected).node
-  node.lo == root.lo && node.mid == root.mid && node.hi == root.hi
+  node.lo == root.lo && node.mid == root.mid && (node.hi &&& 0xFFFFFFFF) == (root.hi &&& 0xFFFFFFFF)
 
 def verify : Bytes → Bytes → Span → Bool :=
   Driver.verifyDigest (F := Id) Fast.digest Span.size Span.take Span.drop Span.toBytes rootMatches layerRoot forsRoot

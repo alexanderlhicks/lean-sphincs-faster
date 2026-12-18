@@ -50,14 +50,14 @@ theorem digits_eq (P : Bytes) (layer tree leaf : Nat) (M counter : Bytes) :
   rw [digestDigits_eq]
   exact nibbles_eq _ (len _) N (by decide)
 
-private theorem setCounter_eq (data : Bytes) (h : data.length = 58) (c : Nat) :
+private theorem setCounter_eq (data : Bytes) (h : data.length = 62) (c : Nat) :
     setCounter (singleInit data.toArray) c = sparseInit (data ++ be 4 c) := by
-  have hout (i : Nat) (hi : 58 ≤ i) : data[i]? = none :=
+  have hout (i : Nat) (hi : 62 ≤ i) : data[i]? = none :=
     List.getElem?_eq_none (by omega)
   simp only [setCounter, singleInit, sparseInit, loadBlock, readWord, List.push_toArray,
     List.size_toArray, List.length_append, h, be_length, byte_list, List.getElem?_append]
   simp (disch := decide) [be4_bytes, hout, UInt64.or_assoc]
-  rfl
+  exact ⟨rfl, rfl⟩
 
 theorem counterDigest_eq (data : Bytes) (c : Nat) :
     counterDigest (counterTemplate data) c = keccak256Short (data ++ be 4 c) := by

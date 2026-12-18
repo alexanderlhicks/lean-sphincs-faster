@@ -16,19 +16,19 @@ abbrev Bytes := List UInt8
 /-! ### Parameters -/
 
 /-- The bytes of a hash value. -/
-def N : Nat := 18
-/-- The heights of the three layers of trees, the bottom layer first: 28 in all. -/
-def LAYERS : List Nat := [5, 5, 18]
+def N : Nat := 20
+/-- The heights of the three layers of trees, the bottom layer first: 30 in all. -/
+def LAYERS : List Nat := [5, 5, 20]
 /-- FORS: `K` trees of height `A`. -/
-def K : Nat := 16
+def K : Nat := 17
 def A : Nat := 10
 /-- WOTS+C: `V` chains of `W` positions, digits of sum `T`. -/
-def V : Nat := 36
+def V : Nat := 40
 def W : Nat := 16
-def T : Nat := 340
+def T : Nat := 375
 /-- The bytes of a message. -/
-def MSG_LEN : Nat := 36
-/-- The bytes of a signature: 5,646. -/
+def MSG_LEN : Nat := 40
+/-- The bytes of a signature: 6,772. -/
 def SIG : Nat := N + K * (A + 1) * N + (LAYERS.map fun h ↦ 4 + V * N + h * N).sum
 /-- Each search of the signer (the randomizer and the counter of each of the three WOTS+C signatures)
 stops after this many attempts. -/
@@ -43,18 +43,18 @@ deriving DecidableEq
 
 def Profile.b : Profile → Nat
   | .standard => 10
-  | .automated => 18
+  | .automated => 20
 
-/-- The signatures a key may make. -/
+/-- Signing requests per key, including repeats and requests that return no signature. -/
 def Profile.limit : Profile → Nat
-  | .standard => 340_000
-  | .automated => 32_610_000
+  | .standard => 130_687
+  | .automated => 33_981_680
 
 def TAG : Bytes := "leanSPHINCS".toUTF8.toList
-/-- The context of a message, 40 bytes: the parameter set. -/
-def CONTEXT : Bytes := "leanSPHINCS:n18:h5.5.18:k16a10w16v36T340".toUTF8.toList
+/-- The context of a message, 18 bytes: the parameter set. -/
+def CONTEXT : Bytes := "leanSPHINCS:160-v1".toUTF8.toList
 /-- FIPS 205's framing of a message under a context: `0x00 ‖ len(CONTEXT) ‖ CONTEXT`. -/
-def FRAME : Bytes := [0x00, 0x28] ++ CONTEXT
+def FRAME : Bytes := [0x00, 0x12] ++ CONTEXT
 
 /-! ### Address types: 0 to 6 are FIPS 205's -/
 
@@ -206,38 +206,34 @@ def forsSign (P S : Bytes) (tree leaf : Nat) (indices : List Nat) : F (Bytes × 
   let key ← th H P (adrs 0 tree FORS_ROOTS leaf) roots
   pure (key, sig)
 
-/-- Recover the root of one FORS tree from its opening. -/
-def forsOpeningRoot (P : Bytes) (tree leaf c s : Nat) (opening : Bytes) : F Bytes := do
-  let node := forsNode H P tree leaf c
-  let leafHash ← node 0 s (opening.take N)
-  climb node leafHash s (chunks (opening.drop N) N)
-
 def forsPkFromSig (P : Bytes) (tree leaf : Nat) (indices : List Nat) (sig : Bytes) : F Bytes := do
   let roots ← (indices.zip (chunks sig ((A + 1) * N))).zipIdx.mapM fun ((s, opening), c) ↦ do
-    forsOpeningRoot H P tree leaf c s opening
+    let node := forsNode H P tree leaf c
+    let leafHash ← node 0 s (opening.take N)
+    climb node leafHash s (chunks (opening.drop N) N)
   th H P (adrs 0 tree FORS_ROOTS leaf) roots.flatten
 
 /-! ### Message digest -/
 
-/-- The leaf of the hypertree (28 bits, the bottom layer lowest) and the `K` FORS indices. -/
+/-- The leaf of the hypertree (30 bits, the bottom layer lowest) and the `K` FORS indices. -/
 def digest (R P root m : Bytes) : F (Nat × List Nat) := do
   let d ← H.keccak256 (R ++ P ++ root ++ FRAME ++ m)
-  let bits := toNat (d.take 20)
-  let index := toNat ((d.drop 20).take 3) % 2 ^ 23 * 2 ^ 5 + (d.getD 23 0).toNat % 2 ^ 5
-  pure (index, (List.range K).map fun c ↦ bits / 2 ^ (160 - A * (c + 1)) % 2 ^ A)
+  let bits := toNat (d.take 22)
+  let index := toNat ((d.drop 22).take 4) % 2 ^ 25 * 2 ^ 5 + (d.getD 26 0).toNat % 2 ^ 5
+  pure (index, (List.range K).map fun c ↦ bits / 2 ^ (176 - A * (c + 1)) % 2 ^ A)
 
 /-! ### Key generation -/
 
 /-- The key of the seed `S` whose signer keeps the first `2^b` leaves of the top tree: the nodes of
 the rest of the top tree are replaced by surrogates, so `b` changes the public key `P ‖ root`. -/
 def keygen (S : Bytes) (b : Nat) : F (Bytes × SecretKey) := do
-  let o ← H.shake256 (TAG ++ List.replicate 6 0 ++ be 1 b ++ adrs 0 0 KEYS ++ S) (N + 32)
+  let o ← H.shake256 (TAG ++ List.replicate 8 0 ++ be 1 b ++ adrs 0 0 KEYS ++ S) (N + 32)
   let P := o.take N
   let prf := o.drop N
   let node := treeNode H P 2 0
   let leaves ← (List.range (2 ^ b)).mapM fun j ↦ wotsPk H P S 2 0 j
   let kept ← merkle node b leaves
-  let surrogates ← if b < 18 then secrets H P S (18 - b) (adrs 2 0 SURROGATE) else pure []
+  let surrogates ← if b < 20 then secrets H P S (20 - b) (adrs 2 0 SURROGATE) else pure []
   let root ← surrogates.zipIdx.foldlM (fun root (surrogate, j) ↦ node (b + j + 1) 0 (root ++ surrogate))
     ((kept.getD b []).getD 0 [])
   pure (P ++ root, ⟨S, P, prf, root, b, kept, surrogates⟩)
@@ -300,7 +296,7 @@ def verify (pk m sig : Bytes) : F Bool := do
     let some M ← verifyLayer H P index 1 M (s1.take (4 + V * N + 5 * N)) | pure false
     let s2 := s1.drop (4 + V * N + 5 * N)
     let some M ← verifyLayer H P index 2 M s2 | pure false
-    pure (M == root)
+    pure (decide (M = root))
 
 end Gen
 

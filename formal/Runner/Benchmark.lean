@@ -33,7 +33,8 @@ private def scalarBaseline : IO Nat := do
   let (third, s₃) ← packedSample s₂ count
   let elapsed := (max first (min second third)) |> min (max second third)
   IO.println s!"packed Keccak-f: {elapsed / count} ns per permutation, sink {s₃.a00}"
-  return elapsed * 829 / count
+  -- A verification makes 920 permutations (`VERIFY` in scripts/scheme.py).
+  return elapsed * 920 / count
 
 private def chainSample (template : FastKeccak.Packed) (initial : Fast.Node) (count : Nat) :
     IO (Nat × Fast.Node) := do
@@ -45,7 +46,7 @@ private def chainSample (template : FastKeccak.Packed) (initial : Fast.Node) (co
 
 private def chainBaseline : IO Nat := do
   let count := 300_000
-  let headerBytes := List.replicate 36 42
+  let headerBytes := List.replicate 38 42
   let template := FastKeccak.singleInit headerBytes.toArray
   let (_, warm) ← chainSample template ⟨7, 11, 42⟩ 30_000
   let (first, s₁) ← chainSample template warm count
@@ -131,7 +132,7 @@ private def benchLeaves : IO Unit := do
     check expected (generate indices)
     check expected (Fast.parallelChunks generate indices 9)
   for n in [:17] do
-    checkPaths P S 2 0 (List.range' (2 ^ 18 - n) n)
+    checkPaths P S 2 0 (List.range' (2 ^ 20 - n) n)
   for size in [95, 96, 97] do
     checkPaths P (List.replicate size 1) 1 257 (List.range' 3 13)
   checkPaths (P.drop 1) S 0 65537 (List.range 8)
@@ -275,7 +276,7 @@ private def benchFors : IO Unit := do
   checkForsStreams
   let P := (List.range N).map Nat.toUInt8
   let S := (List.range 32).map Nat.toUInt8
-  let indices := [0, 1, 2, 3, 4, 7, 8, 67, 68, 69, 511, 512, 1019, 1020, 1022, 1023]
+  let indices := [0, 1, 2, 3, 4, 7, 8, 67, 68, 69, 511, 512, 1019, 1020, 1021, 1022, 1023]
   for xs in [indices, [1024, 0, 0]] do
     unless Fast.forsSign P S 257 31 xs == Id.run (Gen.forsSign Fast.hashes P S 257 31 xs) do
       throw (IO.userError "FORS root or opening mismatch")
@@ -324,7 +325,7 @@ private def benchRandomizer : IO Unit := do
   let mut newTimes := #[]
   let mut attempts := 0
   for i in [:97] do
-    let m := (if i == 0 then 255 else i - 1).toUInt8 :: (List.range' 1 35).map Nat.toUInt8
+    let m := (if i == 0 then 255 else i - 1).toUInt8 :: (List.range' 1 (MSG_LEN - 1)).map Nat.toUInt8
     let o := Id.run (Fast.hashes.keccak256 (sk.prf ++ sk.P ++ FRAME ++ m))
     let start := Spec.toNat (o.take N)
     let old := fun r ↦ Id.run (Gen.randomizer Fast.hashes sk m ATTEMPTS r)
@@ -415,7 +416,7 @@ private def benchRecovery : IO Unit := do
   checkHeaders
   let header := Fast.chainHeader ((List.range N).map Nat.toUInt8) 2 257 31
   let nodes : List Fast.Node := (List.range (V + 8)).map fun i ↦
-    ⟨i.toUInt64 * 0x123456789abcdef, (131 * i + 71).toUInt64, (17 * i + 5).toUInt16⟩
+    ⟨i.toUInt64 * 0x123456789abcdef, (131 * i + 71).toUInt64, (17 * i + 5).toUInt64⟩
   let four := Fast.recoverFour header
   let eight := fun (ds : List Nat) ↦
     let digits := ds.toArray
@@ -437,8 +438,8 @@ private def benchRecovery : IO Unit := do
     checkDigits (List.replicate V d) values
   checkDigits [] values
   checkDigits [0, 15, 1, 16, 2 ^ 32] values
-  -- Four copies sum to T, so each timed group requires 200 chain steps.
-  let pattern := [3, 15, 8, 11, 14, 9, 10, 5, 10]
+  -- Five copies sum to T, so each timed group requires 225 chain steps.
+  let pattern := [3, 15, 8, 11, 14, 9, 10, 5]
   let timed := fun (f : List Nat → List Fast.Node → List Fast.Node) ds ↦ do
     let t ← IO.monoNanosNow
     let ys := f ds values

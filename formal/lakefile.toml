@@ -24,7 +24,7 @@ roots = ["leanSphincs", "Model", "Scheme", "Statements", "Proof", "Fast"]
 globs = ["leanSphincs", "Model.+", "Scheme.+", "Statements.+", "Proof.+", "Fast.+"]
 leanOptions = { autoImplicit = false, relaxedAutoImplicit = false, weak.linter.unusedSectionVars = false, weak.linter.concreteInstances = false }
 
-# The audited scheme (`Audit/Pin28e21de/`, verbatim at audit pin 28e21de) and the proof that this tree's
+# The upstream scheme (`Audit/Pinda3cf13/`, verbatim at upstream commit da3cf13, the pin for audits) and the proof that this tree's
 # specification computes the same (`Audit/Migration.lean`). Nothing else imports it.
 [[lean_lib]]
 name = "Audit"
