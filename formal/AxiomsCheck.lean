@@ -86,6 +86,10 @@ algorithms (`Spec.keygen`, `Spec.sign`, `Spec.verify`) do not depend on `Classic
 #guard_msgs (whitespace := lax) in
 #print axioms leanSphincs.Implementation.prepared_sign_eq_reviewed
 
+/-- info: 'leanSphincs.Implementation.parallel_sign_eq_reviewed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms leanSphincs.Implementation.parallel_sign_eq_reviewed
+
 /-- info: 'leanSphincs.seedRecoveryStandardUsers' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms leanSphincs.seedRecoveryStandardUsers

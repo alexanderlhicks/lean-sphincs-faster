@@ -482,10 +482,37 @@ private def benchFors8 : IO Unit := do
   let leaves := Fors8.leafRow (level 0 0) low
   timeMs "merkle" (fun t ↦ Fors8.merkle (level t) A leaves) List.length
   timeMs "openings" (fun t ↦ Fors8.openings (header t) (entries 5) (states t)) fun o ↦ (o.get 2).2.length
+  let groups := fun t ↦ Fors.single 15 (Fors.initial (input t 16))
+  timeMs "single stream" (fun t ↦ (Fors.nodes (groups t)).toArray) Array.size
+  let secrets := (Fors.nodes (groups 3)).toArray
+  timeMs "single subtrees" (fun t ↦ Fors8.subtrees (header t) 16 secrets) List.length
+  timeMs "single, eight subtrees" (fun t ↦ Fast.forsSingle (header t) ((333, 16), groups 3))
+    fun o ↦ o.2.length
+  timeMs "single, one lane" (fun t ↦ Fast.forsEntry (header t) ((333, 16), groups 3))
+    fun o ↦ o.2.length
   timeMs "1024 permuteWide" (fun t ↦ Id.run do
     let mut w := level t 0
     for _ in [:1024] do w := Eight.permuteWide w
     return w) fun w ↦ (Chain8.lastNodes w).lo0.toNat
+
+/-- Wall time of independent jobs run as tasks, to check that they run at once. -/
+private def benchTasks : IO Unit := do
+  let spin := fun (t n : Nat) ↦ Id.run do
+    let mut w := Fors8.templates (List.replicate 25 0 |>.toArray |> singleInit) fun k ↦ k + t
+    for _ in [:n] do w := Eight.permuteWide w
+    return (Chain8.lastNodes w).lo0.toNat
+  let lcg := fun (t n : Nat) ↦ Id.run do
+    let mut x : UInt64 := t.toUInt64
+    for _ in [:n] do x := x * 6364136223846793005 + 1442695040888963407
+    return x.toNat
+  for jobs in [1, 4, 17] do
+    timeMs s!"{jobs} tasks of 1000000 multiplications" (fun t ↦
+      Fast.runParallel ((List.range jobs).map fun j _ ↦ lcg (t + j) 1000000)) List.length
+  for jobs in [1, 4, 17] do
+    timeMs s!"{jobs} empty tasks" (fun t ↦ Fast.runParallel ((List.range jobs).map fun j _ ↦ t + j))
+      List.length
+    timeMs s!"{jobs} tasks of 1024 permuteWide" (fun t ↦
+      Fast.runParallel ((List.range jobs).map fun j _ ↦ spin (t + j) 1024)) List.length
 
 private def benchSign : IO Unit := do
   let (_, key) := Fast.prepare (List.replicate 32 0) Profile.standard.b
@@ -496,18 +523,27 @@ private def benchSign : IO Unit := do
     let o := Id.run (Fast.hashes.keccak256 (key.prf ++ key.P ++ FRAME ++ m))
     (Fast.randomizer seed m ATTEMPTS (Spec.toNat (o.take N))).getD ([], 0, [])
   timeMs "sign" (fun i ↦ Fast.signPrepared key (msg i)) fun o ↦ (o.getD []).length
+  timeMs "sign, in parallel" (fun i ↦ Fast.signParallel key (msg i)) fun o ↦ (o.getD []).length
   timeMs "randomizer" parts fun r ↦ r.1.length
   let (_, index, indices) := parts 3
   let (tree, leaf) := Spec.position index 0
   timeMs "forsSign" (fun i ↦ Fast.forsSign key.P key.S (tree + i) leaf indices) fun r ↦ r.2.length
+  timeMs "forsSign, tree per task" (fun i ↦ Fast.forsSign key.P key.S (tree + i) leaf indices true)
+    fun r ↦ r.2.length
   let M := (Fast.forsSign key.P key.S tree leaf indices).1
   timeMs "signLower 0" (fun i ↦ Fast.signLower seed (index + i) 0 M) fun (r : Option (Spec.Bytes × Spec.Bytes)) ↦ (r.map (·.1.length)).getD 0
   timeMs "signLower 1" (fun i ↦ Fast.signLower seed (index + i) 1 M) fun (r : Option (Spec.Bytes × Spec.Bytes)) ↦ (r.map (·.1.length)).getD 0
   timeMs "signTop" (fun i ↦ Fast.signTop key (index + i) M) fun r ↦ (r.map List.length).getD 0
+  timeMs "layerJob 0" (fun i ↦ Fast.layerJob key (index + i) 0) fun r ↦ r.1.2.length
+  let (tree0, leaf0) := Spec.position index 0
+  timeMs "wotsOpening" (fun i ↦ Fast.wotsOpening key.P key.S 0 (tree0 + i) leaf0) fun r ↦ r.2.length
+  timeMs "wotsSign" (fun i ↦ Fast.wotsSign key.P key.S 0 tree (leaf + i % 2) M) fun r ↦ (r.map List.length).getD 0
 
 def main (args : List String) : IO Unit := do
+  Fast.startWorkers 64
   if args == ["--sign"] then return ← benchSign
   if args == ["--fors8"] then return ← benchFors8
+  if args == ["--tasks"] then return ← benchTasks
   if args == ["--recovery"] then return ← benchRecovery
   if args == ["--wots"] then return ← benchWots
   if args == ["--randomizer"] then return ← benchRandomizer
@@ -517,7 +553,7 @@ def main (args : List String) : IO Unit := do
   let (file, enforce) ← match args with
     | [file] => pure (file, false)
     | [file, "--check"] => pure (file, true)
-    | _ => throw (IO.userError "usage: benchVerify (--recovery|--wots|--randomizer|--fors|--fors8|--sign|--trees|--leaves|CORPUS [--check])")
+    | _ => throw (IO.userError "usage: benchVerify (--recovery|--wots|--randomizer|--fors|--fors8|--sign|--tasks|--trees|--leaves|CORPUS [--check])")
   let mut cases := #[]
   for line in ← IO.FS.lines file do
     match parseCase line with

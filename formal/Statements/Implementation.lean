@@ -106,6 +106,13 @@ theorem prepared_sign_eq_reviewed (key : Fast.PreparedKey) (message : Bytes) :
   rw [Fast.signPrepared_eq]
   exact sign_eq_reviewed key.toSecretKey message
 
+/-- The runner's `--parallel` signer, whose layers and FORS trees run as tasks. -/
+theorem parallel_sign_eq_reviewed (key : Fast.PreparedKey) (message : Bytes) :
+    simulateQ (Forward.forwardOnly Keccak.keccakF1600) (Spec.sign key.toSecretKey message) =
+      .ok (Fast.signParallel key message) := by
+  rw [Fast.signParallel_signPrepared]
+  exact prepared_sign_eq_reviewed key message
+
 theorem keccak256_eq_reviewed (data : Bytes) :
     simulateQ (Forward.forwardOnly Keccak.keccakF1600) (Spec.keccak256 data) =
       .ok (Id.run (Fast.hashes.keccak256 data)) := by
