@@ -47,7 +47,7 @@ private theorem setLow_eq (headBytes suffix : Bytes) (low : Nat)
   simp only [setLow, singleInit, loadBlock, readWord, padSingle_byte _ (hpad _ _), hlen,
     byte_list, List.getElem?_append, List.length_append, List.length_cons, List.length_nil, hh]
   simp [UInt64.or_assoc]
-  simp only [or_left_comm64, UInt64.or_comm]
+  simp only [or_left_comm64]
 
 private def trial (sk : SecretKey) (m : Bytes) (r : Nat) : Nat :=
   (position (Id.run (Gen.digest hashes (be N r) sk.P sk.root m)).1 2).2

@@ -113,7 +113,7 @@ theorem node_eq (v : Span) : v.node = readNode v.toBytes := by
   apply UInt64.eq_of_toBitVec_eq
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
-  interval_cases i <;> simp [BitVec.shiftLeft_eq', FastKeccak.byte, Fin.val_ofNat] <;> rfl
+  interval_cases i <;> simp [BitVec.shiftLeft_eq', FastKeccak.byte] <;> rfl
 
 theorem writeNode_node (v : Span) (h : v.size = N) : writeNode v.node = v.toBytes := by
   rw [node_eq, writeNode_readNode _ (by simpa)]
