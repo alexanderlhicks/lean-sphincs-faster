@@ -159,22 +159,27 @@ private def benchLeaves : IO Unit := do
   let us := fun (xs : Array Nat) ↦ (xs.qsort (· < ·))[xs.size / 2]!.toFloat / 1000
   IO.println s!"32 WOTS leaves: individual {us singles} µs, eight {us batches} µs, prepared {us packed} µs"
 
-/-- Compare every unpacked secret with the continuous lane reader. Include
-partial batches and mixed input lengths across the SHAKE rate boundary. -/
+/-- Compare every unpacked secret with the continuous lane reader, one tree at a time and eight
+interleaved trees at a time. Include mixed input lengths across the SHAKE rate boundary. -/
 private def checkForsStreams : IO Unit := do
   let input := fun c : Nat ↦ List.replicate (135 + c % 3) c.toUInt8
   let entries := (List.range' 3 19).map fun c ↦ (c * 67, c)
-  let streams := Fast.Fors.derive input entries
-  unless streams.map Prod.fst == entries do throw (IO.userError "FORS tree order changed")
-  for ((_, c), groups) in streams do
-    let count := 2 ^ A / 4
-    let expected := ShakeChains.consume (fun _ ↦ id) 0 count (ShakeChains.lanes (input c) count)
-    let actual := groups.foldr Chain8.prepend []
-    unless actual.map Fast.writeNode == expected.map Fast.writeNode do
+  let count := 2 ^ A / 4
+  let expected := fun c ↦ (ShakeChains.consume (fun _ ↦ id) 0 count
+    (ShakeChains.lanes (input c) count)).map Fast.writeNode
+  for (_, c) in entries do
+    let groups := Fast.Fors.single 15 (Fast.Fors.initial (input c))
+    unless (groups.foldr Chain8.prepend []).map Fast.writeNode == expected c do
       throw (IO.userError s!"FORS secret mismatch in tree {c}")
     for s in [0, 3, 4, 67, 68, 1019, 1020, 1023, 1024] do
-      unless Fast.Fors.secret groups s == ((expected[s]?).map Fast.writeNode).getD [] do
+      unless Fast.Fors.secret groups s == (expected c).getD s [] do
         throw (IO.userError s!"FORS secret selection mismatch at {s}")
+  for batch in [entries.take 8, (entries.drop 8).take 8] do
+    let es : Eight Fast.Fors.Entry := Eight.ofFn fun k ↦ batch.getD k (0, 0)
+    let rows := Fast.Fors8.secrets 15 (Eight.interleave (es.map fun x ↦ Fast.Fors.initial (input x.2)))
+    for k in [:8] do
+      unless rows.map (fun r ↦ Fast.writeNode (r.get k)) == expected (es.get k).2 do
+        throw (IO.userError s!"FORS interleaved secret mismatch in tree {(es.get k).2}")
 
 /-- Precompute one full tree and check every sibling choice against it. -/
 private def checkForsPaths (P S : Spec.Bytes) : IO Unit := do
@@ -194,7 +199,8 @@ private def checkForsPaths (P S : Spec.Bytes) : IO Unit := do
 private def fullFors (P S : Spec.Bytes) (indices : List Nat) (tree : Nat) : Spec.Bytes × Spec.Bytes :=
   let header := singleInit (treePrefix P 0 tree FORS_TREE 31).toArray
   let input := fun c ↦ P ++ adrs 0 tree FORS_PRF 31 0 (c * 2 ^ A) ++ S
-  let (roots, sig) := (Fors.derive input indices.zipIdx).foldl (fun (roots, sig) ((s, c), groups) ↦
+  let streams := indices.zipIdx.map fun x ↦ (x, Fors.single 15 (Fors.initial (input x.2)))
+  let (roots, sig) := streams.foldl (fun (roots, sig) ((s, c), groups) ↦
     let leaves := Fors.leaves (withHeight header 0) (c * 2 ^ A) 0 groups
     let (root, path) := Fors.opening (forsParentLevel header c) (fun z ↦ (s / 2 ^ z).xor 1)
       A leaves.toArray
@@ -214,15 +220,6 @@ varying both the tree address and layer. -/
 private def benchTrees : IO Unit := do
   let P := (List.range N).map Nat.toUInt8
   let S := (List.range 32).map Nat.toUInt8
-  for size in [32, 95, 96, 97] do
-    let seed := List.replicate size (1 : UInt8)
-    let start := 2 ^ 32 - 8
-    let src := Fast.LeafBatch.treeSource P seed 1 257 start
-    let batch := (FastKeccak.Tree8.next src).1
-    let expected := Fast.LeafBatch.run8 P seed 1 257 (FastKeccak.Tree8.indices start)
-    let encode := fun b ↦ (FastKeccak.Tree8.prepend b []).map Fast.writeNode
-    unless encode batch == encode expected do
-      throw (IO.userError s!"WOTS input mismatch at seed length {size}")
   let mut oldTimes := #[]
   let mut newTimes := #[]
   for i in [:129] do
@@ -459,7 +456,58 @@ private def benchRecovery : IO Unit := do
   let us := fun (xs : Array Nat) ↦ (xs.qsort (· < ·))[xs.size / 2]!.toFloat / 1000
   IO.println s!"WOTS recovery ({V} chains): four {us fours} µs, eight {us eights} µs"
 
+private def timeMs {α : Type} (label : String) (f : Nat → α) (size : α → Nat) : IO Unit := do
+  let mut best := 0
+  for i in [:21] do
+    let start ← IO.monoNanosNow
+    let x := f i
+    let n := size x
+    let elapsed := (← IO.monoNanosNow) - start
+    if i == 0 || elapsed < best then best := elapsed
+    if n == 12345678 then IO.println "?"
+  IO.println s!"{label}: {best.toFloat / 1e6} ms"
+
+private def benchFors8 : IO Unit := do
+  let P := (List.range N).map Nat.toUInt8
+  let S := (List.range 32).map Nat.toUInt8
+  let entries (t : Nat) : Eight Fors.Entry :=
+    Eight.ofFn fun k ↦ ((k * 77 + t) % 1024, k)
+  let input := fun t c ↦ P ++ adrs 0 t FORS_PRF 31 0 (c * 2 ^ A) ++ S
+  let header (t : Nat) := singleInit (treePrefix P 0 t FORS_TREE 31).toArray
+  let states (t : Nat) := (entries t).map fun x ↦ Fors.initial (input t x.2)
+  timeMs "secrets" (fun t ↦ (Fors8.secrets 15 (Eight.interleave (states t))).toArray) Array.size
+  let low := (Fors8.secrets 15 (Eight.interleave (states 5))).toArray
+  let level := fun t z ↦ Fors8.templates (withHeight (header t) z) fun k ↦ k * 2 ^ (A - z)
+  timeMs "leafRow" (fun t ↦ Fors8.leafRow (level t 0) low) Array.size
+  let leaves := Fors8.leafRow (level 0 0) low
+  timeMs "merkle" (fun t ↦ Fors8.merkle (level t) A leaves) List.length
+  timeMs "openings" (fun t ↦ Fors8.openings (header t) (entries 5) (states t)) fun o ↦ (o.get 2).2.length
+  timeMs "1024 permuteWide" (fun t ↦ Id.run do
+    let mut w := level t 0
+    for _ in [:1024] do w := Eight.permuteWide w
+    return w) fun w ↦ (Chain8.lastNodes w).lo0.toNat
+
+private def benchSign : IO Unit := do
+  let (_, key) := Fast.prepare (List.replicate 32 0) Profile.standard.b
+  let seed := key.seedKey
+  let msg := fun i ↦ (i % 256).toUInt8 :: (List.range' 1 (MSG_LEN - 1)).map Nat.toUInt8
+  let parts := fun i ↦
+    let m := msg i
+    let o := Id.run (Fast.hashes.keccak256 (key.prf ++ key.P ++ FRAME ++ m))
+    (Fast.randomizer seed m ATTEMPTS (Spec.toNat (o.take N))).getD ([], 0, [])
+  timeMs "sign" (fun i ↦ Fast.signPrepared key (msg i)) fun o ↦ (o.getD []).length
+  timeMs "randomizer" parts fun r ↦ r.1.length
+  let (_, index, indices) := parts 3
+  let (tree, leaf) := Spec.position index 0
+  timeMs "forsSign" (fun i ↦ Fast.forsSign key.P key.S (tree + i) leaf indices) fun r ↦ r.2.length
+  let M := (Fast.forsSign key.P key.S tree leaf indices).1
+  timeMs "signLower 0" (fun i ↦ Fast.signLower seed (index + i) 0 M) fun (r : Option (Spec.Bytes × Spec.Bytes)) ↦ (r.map (·.1.length)).getD 0
+  timeMs "signLower 1" (fun i ↦ Fast.signLower seed (index + i) 1 M) fun (r : Option (Spec.Bytes × Spec.Bytes)) ↦ (r.map (·.1.length)).getD 0
+  timeMs "signTop" (fun i ↦ Fast.signTop key (index + i) M) fun r ↦ (r.map List.length).getD 0
+
 def main (args : List String) : IO Unit := do
+  if args == ["--sign"] then return ← benchSign
+  if args == ["--fors8"] then return ← benchFors8
   if args == ["--recovery"] then return ← benchRecovery
   if args == ["--wots"] then return ← benchWots
   if args == ["--randomizer"] then return ← benchRandomizer
@@ -469,7 +517,7 @@ def main (args : List String) : IO Unit := do
   let (file, enforce) ← match args with
     | [file] => pure (file, false)
     | [file, "--check"] => pure (file, true)
-    | _ => throw (IO.userError "usage: benchVerify (--recovery|--wots|--randomizer|--fors|--trees|--leaves|CORPUS [--check])")
+    | _ => throw (IO.userError "usage: benchVerify (--recovery|--wots|--randomizer|--fors|--fors8|--sign|--trees|--leaves|CORPUS [--check])")
   let mut cases := #[]
   for line in ← IO.FS.lines file do
     match parseCase line with

@@ -11,29 +11,14 @@ namespace leanSphincs.Fast.Fors
 
 open Spec FastKeccak FastKeccak.Leaf8
 
-private theorem blocks_eq (n : Nat) (s : Packed) :
-    blocks n s = squeezeBlocks n s := by
-  induction n generalizing s with
-  | zero => rfl
-  | succ n ih => rw [blocks, squeezeBlocks, ih]
-
-private theorem squeeze_eq (n : Nat) (states : Eight Packed) :
-    squeeze n states = states.map (single n) := by
-  induction n generalizing states with
-  | zero => rfl
-  | succ n ih =>
-    rw [squeeze, squeeze8_eq, ih]
-    simp only [Eight.map, Four.map, Eight.zipWith, Four.zipWith, single, blocks_eq]
-
-theorem mapDerived_eq {α : Type} (f : Material → α) (input : Nat → Bytes) (entries : List Entry) :
-    mapDerived f input entries = entries.map fun x ↦ f (x, single 15 (initial (input x.2))) := by
-  induction entries using mapDerived.induct input with
-  | case1 a b c d e g h i rest ih => rw [mapDerived, squeeze_eq, ih]; rfl
-  | case2 rest h => rw [mapDerived.eq_2 _ _ _ h]
-
-theorem derive_eq (input : Nat → Bytes) (entries : List Entry) :
-    derive input entries = entries.map fun x ↦ (x, single 15 (initial (input x.2))) := by
-  exact mapDerived_eq id input entries
+theorem mapDerived_eq {α : Type} (batch : Eight Entry → Eight Packed → Eight α)
+    (f : Material → α)
+    (hb : ∀ es states, batch es states = Eight.zipWith (fun e st ↦ f (e, single 15 st)) es states)
+    (input : Nat → Bytes) (entries : List Entry) :
+    mapDerived batch f input entries = entries.map fun x ↦ f (x, single 15 (initial (input x.2))) := by
+  induction entries using mapDerived.induct batch input with
+  | case1 a b c d e g h i rest ih => rw [mapDerived, hb, ih]; rfl
+  | case2 rest h => rw [mapDerived.eq_2 _ _ _ _ h]
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1500000 in
