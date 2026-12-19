@@ -37,7 +37,7 @@ theorem heightBits_eq (height : Nat) :
       simp [Nat.toUInt32, Nat.toUInt8, Nat.shiftRight_eq_div_pow, UInt32.toNat_ofNat] <;> omega
   have b0 : height.toUInt32.toUInt8 = height.toUInt8 := by
     apply UInt8.toNat_inj.mp
-    simp [Nat.toUInt32, Nat.toUInt8] <;> omega
+    simp [Nat.toUInt32, Nat.toUInt8]
   simp only [heightBits, b 8 (by decide), b 16 (by decide), b 24 (by decide), b0]
   rfl
 
