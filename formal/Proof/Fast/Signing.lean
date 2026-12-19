@@ -3,9 +3,9 @@ module
 public import Fast.Signing
 public import Proof.Fast.Parallel
 public import Proof.Fast.ForsTree
+public import Proof.Fast.Fors8
 public import Proof.Fast.Search
 public import Proof.Fast.LeafSource
-public import HashSigTools.Proof.Tree8
 
 @[expose] public section
 
@@ -133,9 +133,10 @@ private theorem collect_eq (header : Packed) (xs : List Fors.Material) (roots si
 
 private theorem openings_eq (header : Packed) (input : Nat → Bytes) (xs : List Fors.Entry) :
     forsOpenings header input xs =
-      (Fors.derive input xs).foldl (forsSigningStep header) ([], []) := by
+      (xs.map fun x ↦ (x, Fors.single 15 (Fors.initial (input x.2)))).foldl
+        (forsSigningStep header) ([], []) := by
   rw [← collect_eq]
-  simp only [forsOpenings, Fors.mapDerived_eq, Fors.derive_eq, List.map_map, List.nil_append,
+  simp only [forsOpenings, Fors.mapDerived_eq _ _ (forsBatch_eq header), List.map_map, List.nil_append,
     Function.comp_def]
 
 attribute [local irreducible] hashes Gen.forsNode Gen.secrets Gen.merkle forsSigningOpening in
@@ -182,7 +183,7 @@ private theorem forsSignWith_eq (P : Bytes) (tree keypair : Nat) (indices : List
   simp only [Id.run, Bind.bind, Pure.pure, hashNode_eq]
   have foldl_id {α β : Type} (xs : List α) (f : β → α → Id β) (init : β) :
       (xs.foldlM f init : β) = xs.foldl f init := List.idRun_foldlM
-  rw [foldl_id, openings_eq, Fors.derive_eq, List.foldl_map]
+  rw [foldl_id, openings_eq, List.foldl_map]
   congr 2 <;> congr 1 <;> congr 1
   all_goals
     funext acc entry
@@ -199,28 +200,6 @@ private theorem forsSign_eq (P S : Bytes) (tree keypair : Nat) (indices : List N
     unfold referenceForsSignWith Gen.forsSign
     rfl
 
-private theorem level_eq (l : ParentLevel) (xs : Array Node) :
-    Tree8.level l.block xs = (parentLevel l xs).toArray := by
-  rw [parentLevel_eq]
-  rfl
-
-private theorem opening_step (level : Nat → ParentLevel) (pick : Nat → Nat)
-    (h : Nat) (xs : Array Node) :
-    Fors.opening level pick (h + 1) xs =
-      saveSibling [] xs[pick 0]? (Fors.opening (fun k ↦ level (k + 1))
-        (fun k ↦ pick (k + 1)) h (parentLevel (level 1) xs).toArray) := by
-  simpa only [saveSibling, Array.toArray_toList, Array.getElem?_toList] using
-    Fors.opening_succ level pick h xs.toList
-
-attribute [local irreducible] Fors.opening Tree8.level parentLevel saveSibling in
-private theorem opening_model (level : Nat → ParentLevel) (pick : Nat → Nat) (xs : Array Node) :
-    Tree8.model false (fun z ↦ (level z).block) pick saveSibling
-      (Fors.opening (fun k ↦ level (k + 2)) (fun k ↦ pick (k + 2)) 3)
-      2 0 xs = Fors.opening level pick 5 xs := by
-  rw [opening_step _ _ 4, opening_step _ _ 3]
-  simp only [Tree8.model, level_eq]
-  rfl
-
 attribute [local irreducible] LeafBatch.generate LeafBatch.run8 wotsPkNode merkleNodes in
 theorem wotsOpening_eq (P S : Bytes) (layer tree leaf : Nat) :
     wotsOpening P S layer tree leaf =
@@ -229,11 +208,7 @@ theorem wotsOpening_eq (P S : Bytes) (layer tree leaf : Nat) :
         ((List.range 5).map fun z ↦ nodeAt levels z ((leaf / 2 ^ z).xor 1)).flatten) := by
   change _ = Fors.opening (treeParentLevel P layer tree) (fun z ↦ (leaf / 2 ^ z).xor 1) 5
     (LeafBatch.generateTree P S layer tree (List.range (2 ^ 5))).toArray
-  unfold wotsOpening
-  rw [Tree8.build_eq, LeafBatch.treeSource_eq, Tree8.read_leaves _ (wotsPkNode P S layer tree)
-    (fun i ↦ LeafBatch.run8_eq P S layer tree (Tree8.indices i)), LeafBatch.generateTree_eq, LeafBatch.generate_eq,
-    List.range_eq_range']
-  exact opening_model _ _ _
+  rfl
 
 private theorem lower_opening (P S : Bytes) (layer tree leaf : Nat) (hl : layer < 2) :
     wotsOpening P S layer tree leaf =
