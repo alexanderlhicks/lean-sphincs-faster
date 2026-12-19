@@ -5,8 +5,10 @@ import Fast.Signing
 open leanSphincs
 
 def main (args : List String) : IO Unit := do
-  let prepare ← match args with
-    | [] => pure Fast.prepare
-    | ["--parallel"] => pure (Fast.prepareUsing true)
+  let (prepare, sign) ← match args with
+    | [] => pure (Fast.prepare, Fast.signPrepared)
+    | ["--parallel"] => do
+      Fast.startWorkers 64
+      pure (Fast.prepareUsing true, Fast.signParallel)
     | _ => throw (IO.userError "usage: fast [--parallel]")
-  Runner.run ⟨Fast.hashes, Fast.verify, prepare, Fast.signPrepared, Fast.randomizer, Fast.wotsCounter, none⟩
+  Runner.run ⟨Fast.hashes, Fast.verify, prepare, sign, Fast.randomizer, Fast.wotsCounter, none⟩

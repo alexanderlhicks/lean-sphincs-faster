@@ -98,10 +98,10 @@ python3 scripts/check_runners.py --corpus Tests/RunnerCorpus.jsonl --standard-si
 The binaries are `.lake/build/bin/ref` and `.lake/build/bin/fast`. Each accepts one JSON request per
 line and emits one response with an `ok` or `error` field. Hex strings encode bytes. A prepared key
 stays in the process that generated it. `sign` returns `null` when the scheme returns no signature.
-Both fast runners accept `--parallel` for [standard key generation](#parallel-standard-key-generation).
+Both fast runners accept `--parallel` for [standard key generation](#parallel-standard-key-generation) and [signing](#parallel-signing).
 For example, run `LEAN_NUM_THREADS=8 .lake/build/bin/fast-native --parallel`.
-Standard key generation defaults to serial execution. Automated key generation already
-uses the task pool. The flag leaves signing and verification unchanged.
+Standard key generation and signing default to serial execution. Automated key generation already
+uses the task pool. The flag leaves verification unchanged.
 
 Both import checks reject `extern` and check every `implemented_by` in project runtime modules.
 The sole permitted override is Lean’s generated constructor index in `Scheme.Core`, whose
@@ -385,7 +385,8 @@ offsets and zero padding. The result agrees with the list reader for every
 span, including a short view into a longer buffer.
 
 The [WOTS counter search](Fast/Counter.lean) tests eight consecutive candidates
-on AVX-512 for the standard 62-byte prefix. It sums the 40 nibbles in a
+on AVX-512 for the standard 62-byte prefix, one per lane of an interleaved block
+built once, rewriting only the two counter words per round (`counterWide`). It sums the 40 nibbles in a
 16-bit accumulator directly from three digest lanes. The sum is at most 600.
 Only a hit needs a full digest vector, which the eight-way path recomputes
 once. Other builds, unusual prefixes and short tails use groups of four
@@ -746,6 +747,26 @@ the result. All keys and signatures matched on the shared AVX-512 VM.
 Use the default on one CPU. At four CPUs and above, the parallel runner
 won every pair in both builds. A separate comparison with the previous
 native binary gave 49.95 ms versus 5.37 ms at 32 CPUs over 32 pairs.
+
+### Parallel signing
+
+With `--parallel`, the [signer](Fast/Signing.lean) also runs as tasks: the
+17 FORS trees as 17 tasks, and each lower hypertree layer as one task that
+opens its tree from four tasks of eight leaves and then signs the root
+below it with WOTS. The three WOTS signatures do not depend on each other,
+because each signs a root that the openings already give. The runner starts
+64 short tasks before reading requests, so the pool has idle workers when
+the first signature arrives; without that, the tasks queued while one worker
+is idle all run on it. [`parallel_sign_eq_reviewed`](Statements/Implementation.lean)
+states that the result equals the reviewed scheme's signature for every key and
+message. `check_runners.py --standard-signing` also checks the standard
+signature under `--parallel`.
+
+On the shared AVX-512 VM, `fast-native` signed a standard message in a median
+of 10.4 ms serially on one CPU, 4.6 ms with `--parallel` on eight CPUs and
+3.4 ms on 32 CPUs, including the JSON round trip; leanVM 0.25.0 signs in
+12.8 ms on one core. On one CPU the parallel signer is slower than the serial
+one (13.1 ms in process against about 8.2 ms), so the default stays serial.
 
 ### Verification benchmark
 

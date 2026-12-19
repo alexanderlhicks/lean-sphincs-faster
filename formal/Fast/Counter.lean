@@ -92,18 +92,61 @@ def counterLoop4 (template : Sum Packed Bytes) :
     else counterLoop4 template n (c + 4)
   | n, c => counterLoop template n c
 
-/-- Failed trials only need three digest lanes. Recompute the winning
-digest once instead of allocating eight digest vectors per iteration. -/
-def counterWeights8 (block : Packed) (c : Nat) : Eight Nat :=
-  let cs : Eight Nat := ⟨⟨c, c + 1, c + 2, c + 3⟩, ⟨c + 4, c + 5, c + 6, c + 7⟩⟩
-  (Eight.permute8 (cs.map (setCounter block))).map fun s ↦ laneWeight s.a00 s.a01 s.a02
+/-- Eight copies of the input block with its final padding bit, interleaved once per search. -/
+def counterTemplates (block : Packed) : Eight.Wide :=
+  Eight.interleave (Eight.ofFn fun _ ↦ { block with a16 := 0x8000000000000000 })
+
+/-- `setCounter` for counters `c` to `c + 7`, built in the interleaved layout. -/
+@[inline] def counterWide (t : Eight.Wide) (c : Nat) : Eight.Wide :=
+  { t with
+    a07_0 := t.a07_0 |||
+      ((c >>> 24).toUInt8.toUInt64 <<< 48) ||| ((c >>> 16).toUInt8.toUInt64 <<< 56)
+    a08_0 := t.a08_0 |||
+      (c >>> 8).toUInt8.toUInt64 ||| (c.toUInt8.toUInt64 <<< 8) ||| 0x10000
+    a07_1 := t.a07_1 |||
+      (((c + 1) >>> 24).toUInt8.toUInt64 <<< 48) ||| (((c + 1) >>> 16).toUInt8.toUInt64 <<< 56)
+    a08_1 := t.a08_1 |||
+      ((c + 1) >>> 8).toUInt8.toUInt64 ||| ((c + 1).toUInt8.toUInt64 <<< 8) ||| 0x10000
+    a07_2 := t.a07_2 |||
+      (((c + 2) >>> 24).toUInt8.toUInt64 <<< 48) ||| (((c + 2) >>> 16).toUInt8.toUInt64 <<< 56)
+    a08_2 := t.a08_2 |||
+      ((c + 2) >>> 8).toUInt8.toUInt64 ||| ((c + 2).toUInt8.toUInt64 <<< 8) ||| 0x10000
+    a07_3 := t.a07_3 |||
+      (((c + 3) >>> 24).toUInt8.toUInt64 <<< 48) ||| (((c + 3) >>> 16).toUInt8.toUInt64 <<< 56)
+    a08_3 := t.a08_3 |||
+      ((c + 3) >>> 8).toUInt8.toUInt64 ||| ((c + 3).toUInt8.toUInt64 <<< 8) ||| 0x10000
+    a07_4 := t.a07_4 |||
+      (((c + 4) >>> 24).toUInt8.toUInt64 <<< 48) ||| (((c + 4) >>> 16).toUInt8.toUInt64 <<< 56)
+    a08_4 := t.a08_4 |||
+      ((c + 4) >>> 8).toUInt8.toUInt64 ||| ((c + 4).toUInt8.toUInt64 <<< 8) ||| 0x10000
+    a07_5 := t.a07_5 |||
+      (((c + 5) >>> 24).toUInt8.toUInt64 <<< 48) ||| (((c + 5) >>> 16).toUInt8.toUInt64 <<< 56)
+    a08_5 := t.a08_5 |||
+      ((c + 5) >>> 8).toUInt8.toUInt64 ||| ((c + 5).toUInt8.toUInt64 <<< 8) ||| 0x10000
+    a07_6 := t.a07_6 |||
+      (((c + 6) >>> 24).toUInt8.toUInt64 <<< 48) ||| (((c + 6) >>> 16).toUInt8.toUInt64 <<< 56)
+    a08_6 := t.a08_6 |||
+      ((c + 6) >>> 8).toUInt8.toUInt64 ||| ((c + 6).toUInt8.toUInt64 <<< 8) ||| 0x10000
+    a07_7 := t.a07_7 |||
+      (((c + 7) >>> 24).toUInt8.toUInt64 <<< 48) ||| (((c + 7) >>> 16).toUInt8.toUInt64 <<< 56)
+    a08_7 := t.a08_7 |||
+      ((c + 7) >>> 8).toUInt8.toUInt64 ||| ((c + 7).toUInt8.toUInt64 <<< 8) ||| 0x10000 }
+
+/-- Failed trials only need three digest lanes, read straight from the rows of the interleaved
+state. Recompute the winning digest once. -/
+def counterWeights8 (t : Eight.Wide) (c : Nat) : Eight Nat :=
+  let w := Eight.permuteWide (counterWide t c)
+  ⟨⟨laneWeight w.a00_0 w.a01_0 w.a02_0, laneWeight w.a00_1 w.a01_1 w.a02_1,
+    laneWeight w.a00_2 w.a01_2 w.a02_2, laneWeight w.a00_3 w.a01_3 w.a02_3⟩,
+   ⟨laneWeight w.a00_4 w.a01_4 w.a02_4, laneWeight w.a00_5 w.a01_5 w.a02_5,
+    laneWeight w.a00_6 w.a01_6 w.a02_6, laneWeight w.a00_7 w.a01_7 w.a02_7⟩⟩
 
 def counterHit (block : Packed) (c : Nat) : Option (Nat × List Nat) :=
   some (c, digestDigits (counterDigest (.inl block) c))
 
-def counterLoop8 (block : Packed) : Nat → Nat → Option (Nat × List Nat)
+def counterLoop8 (block : Packed) (t : Eight.Wide) : Nat → Nat → Option (Nat × List Nat)
   | n + 8, c =>
-    let ws := counterWeights8 block c
+    let ws := counterWeights8 t c
     if ws.lo.a = T then counterHit block c
     else if ws.lo.b = T then counterHit block (c + 1)
     else if ws.lo.c = T then counterHit block (c + 2)
@@ -112,13 +155,13 @@ def counterLoop8 (block : Packed) : Nat → Nat → Option (Nat × List Nat)
     else if ws.hi.b = T then counterHit block (c + 5)
     else if ws.hi.c = T then counterHit block (c + 6)
     else if ws.hi.d = T then counterHit block (c + 7)
-    else counterLoop8 block n (c + 8)
+    else counterLoop8 block t n (c + 8)
   | n, c => counterLoop4 (.inl block) n c
 
 def runCounter (t : Sum Packed Bytes) (attempts counter : Nat) : Option (Nat × List Nat) :=
   match t with
   | .inl block =>
-    if Chain8.eightChains then counterLoop8 block attempts counter else counterLoop4 t attempts counter
+    if Chain8.eightChains then counterLoop8 block (counterTemplates block) attempts counter else counterLoop4 t attempts counter
   | .inr _ => counterLoop4 t attempts counter
 
 def wotsCounter (P : Bytes) (layer tree leaf : Nat) (M : Bytes) (attempts counter : Nat) :

@@ -160,6 +160,11 @@ example (key : Fast.PreparedKey) (message : List UInt8) :
       .ok (Fast.signPrepared key message) :=
   Implementation.prepared_sign_eq_reviewed key message
 
+example (key : Fast.PreparedKey) (message : List UInt8) :
+    simulateQ (Spec.Forward.forwardOnly Keccak.keccakF1600) (Spec.sign key.toSecretKey message) =
+      .ok (Fast.signParallel key message) :=
+  Implementation.parallel_sign_eq_reviewed key message
+
 example {F : Type → Type} [Monad F] (hashes : Spec.Hashes F)
     (pk message signature : List UInt8) :
     Fast.Driver.verifyWith hashes List.length (fun xs n ↦ xs.take n) (fun xs n ↦ xs.drop n) id (· == ·)
