@@ -118,6 +118,10 @@ private def timeLeaves (derive : List Nat → List Fast.Node) (indices : List Na
   let leaves := derive indices
   return (leaves, (← IO.monoNanosNow) - start)
 
+/-- Seed lengths around the SHAKE256 rate of 136 bytes, for the input `P ++ address ++ S` with an
+`N`-byte public seed and a 22-byte address: at the middle length the input fills one block exactly. -/
+private def rateSeeds : List Nat := [135, 136, 137].map (· - (N + 22))
+
 /-- Compare whole ordered lists, including irregular chunk boundaries,
 partial batches and SHAKE inputs just below, at and above the rate. -/
 private def benchLeaves : IO Unit := do
@@ -133,7 +137,7 @@ private def benchLeaves : IO Unit := do
     check expected (Fast.parallelChunks generate indices 9)
   for n in [:17] do
     checkPaths P S 2 0 (List.range' (2 ^ 20 - n) n)
-  for size in [95, 96, 97] do
+  for size in rateSeeds do
     checkPaths P (List.replicate size 1) 1 257 (List.range' 3 13)
   checkPaths (P.drop 1) S 0 65537 (List.range 8)
   checkPaths P S 0 65537 [31, 1, 0, 7, 7, 4, 17, 15, 5]
@@ -214,7 +218,7 @@ varying both the tree address and layer. -/
 private def benchTrees : IO Unit := do
   let P := (List.range N).map Nat.toUInt8
   let S := (List.range 32).map Nat.toUInt8
-  for size in [32, 95, 96, 97] do
+  for size in 32 :: rateSeeds do
     let seed := List.replicate size (1 : UInt8)
     let start := 2 ^ 32 - 8
     let src := Fast.LeafBatch.treeSource P seed 1 257 start
@@ -367,7 +371,7 @@ private def benchWots : IO Unit := do
              mixed, mixed.reverse, mixed ++ [5, 6]] do
     check P S ds
   check (P.drop 1) S mixed
-  for n in [95, 96, 97] do check P (List.replicate n 1) mixed
+  for n in rateSeeds do check P (List.replicate n 1) mixed
   let mut search := #[]
   let mut scalar := #[]
   let mut packed := #[]

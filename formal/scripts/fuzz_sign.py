@@ -53,7 +53,11 @@ class LeanVM:
     def sign(self, key, message):
         out = Buffer()
         status = self.lib.lpq_sphincs_secret_key_sign(key, message, ctypes.c_size_t(len(message)), ctypes.byref(out))
-        return self._take(out) if status == 0 else None
+        if status == 1:
+            return None  # a checked refusal; 2 is a caught Rust panic, which must not pass as one
+        if status != 0:
+            raise RuntimeError(f"leanVM returned an unexpected status {status}")
+        return self._take(out)
 
     def destroy(self, key):
         self.lib.lpq_sphincs_secret_key_destroy(key)
