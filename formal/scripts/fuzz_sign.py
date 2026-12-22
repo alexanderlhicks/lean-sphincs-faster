@@ -91,7 +91,7 @@ def campaign(seed, keys, messages, automated_keys):
     return jobs
 
 
-def run_job(job, library, reference_messages, fast_runner="fast"):
+def run_job(job, library, reference_messages, fast_runner="fast", fast_args=()):
     """Key generation and signing for one key in every implementation, then every verifier on each result."""
     profile, key_seed = job["profile"], job["seed"]
     leanvm = LeanVM(library) if library else None
@@ -100,7 +100,7 @@ def run_job(job, library, reference_messages, fast_runner="fast"):
     def count(name):
         comparisons[name] = comparisons.get(name, 0) + 1
 
-    with RunnerSession(BIN / fast_runner) as fast:
+    with RunnerSession(BIN / fast_runner, *fast_args) as fast:
         prepared = fast.request({"op": "prepare", "seed": key_seed.hex(), "profile": profile})
         pk = {"fast": prepared["pk"]}
         fast_signatures = [fast.request({"op": "sign", "key": prepared["key"], "message": m.hex()})
@@ -181,6 +181,8 @@ def replay_jobs(path):
 def write_report(path, args, totals, signatures, mismatches):
     lines = [
         "# Key generation and signing campaign", "",
+        f"Parameters: {sphincs.N}-byte nodes, {sphincs.MSG_LEN}-byte messages, {sphincs.SIG}-byte signatures; "
+        f"leanVM bindings 0.25.0 {'compared' if args.leanvm else 'not loaded'}" + ("; fast runner with --parallel" if args.parallel else "") + ".", "",
         f"Seed {args.seed}: standard-profile keys: {args.keys}; automated-profile keys: {args.automated_keys};",
         f"{args.messages} messages per key ({signatures} signing requests, including wrong-length messages).",
         "A `keygen` or `sign` row counts the public keys or signatures (or refusals) that had to equal fast Lean's.",
@@ -205,6 +207,8 @@ def main():
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--fast-runner", choices=["fast", "fast-native"], default="fast",
                         help="fast executable to compare; fast-native comes from python3 -m hashsig_tools.native")
+    parser.add_argument("--parallel", action="store_true",
+                        help="prepare and sign with the fast runner's --parallel (Fast.signParallel)")
     parser.add_argument("--leanvm", type=Path, help="shared library linked from leanVM bindings 0.25.0")
     parser.add_argument("--replay", type=Path, help="rerun the keys and messages of saved mismatches")
     parser.add_argument("--mismatches", type=Path, default=FORMAL / ".lake/sign-mismatches.jsonl")
@@ -224,7 +228,7 @@ def main():
     with args.mismatches.open("a", encoding="utf-8", buffering=1) as log, \
             ProcessPoolExecutor(max_workers=args.workers) as pool:
         futures = [pool.submit(run_job, job, args.leanvm, args.reference_messages if job["index"] == 0 else 0,
-                              args.fast_runner)
+                              args.fast_runner, ("--parallel",) if args.parallel else ())
                    for job in jobs]
         for future in futures:
             result = future.result()

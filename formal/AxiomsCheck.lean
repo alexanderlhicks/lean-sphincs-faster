@@ -1,6 +1,13 @@
 import leanSphincs
 import Audit.Migration
 import Fast.Csimp
+-- Library modules that the three imports above do not reach, so that the scan below sees them too.
+import Fast.Absorb
+import Fast.Keccak
+import Proof.Fast.Pack
+import Proof.Fast.Round
+import HashSigTools.Fast.Tree8
+import HashSigTools.Proof.Tree8
 
 /-!
 A check: this file adds no axiom. It fails to build if a headline theorem, or any declaration of any

@@ -73,7 +73,8 @@ Each equality holds for every argument. That includes keys, messages and signatu
 wrong length, every tree height, and every search limit and start. No theorem assumes a
 well-formed input. The proofs use no axiom beyond `propext`, `Classical.choice` and `Quot.sound`;
 [AxiomsCheck.lean](../AxiomsCheck.lean) checks every declaration under `Fast`, `Proof` and
-`HashSigTools`.
+`HashSigTools` in every module of those libraries except the vendored runner tooling and tests
+(`HashSigTools.Runner.…`, `HashSigTools.Tests.…`).
 
 ## Running the reference at fast speed
 
@@ -125,14 +126,14 @@ trusts the following:
 | `scripts/CheckFastImports.lean`, `scripts/CheckReferenceImports.lean` | `Formal` | a runner imports a module outside `Scheme.Core`, `Fast`, `HashSigTools.Fast` and the protocol (the reference may import neither `Fast` nor `HashSigTools.Fast`). They also fail when a runner links an `@[extern]` or `@[implemented_by]` override outside the toolchain, or the reference links an `@[csimp]` theorem |
 | `Tests/*RunnerCalls.lean`, `Tests/Csimp.lean` | `Formal` (`lake build`) | a runner's compiled code reaches the other runner's permutation, or a substitution does not take effect |
 | `python3 -m hashsig_tools.linkcheck ref fast fast-native` | `Formal` | an executable contains a symbol defined by an archive outside the Lean toolchain. Lake links every dependency's `extern_lib` |
-| `scripts/check_runners.py` | `Formal` | `ref` and `fast` disagree on a corpus request, or exceed the memory or start-up budget. `--standard-signing` also has `fast` and `fast-native` reproduce the standard-profile public key and signature from `Tests/Spec.lean`, once serially and once with `--parallel` preparation and signing |
+| `scripts/check_runners.py` | `Formal` | `ref` and `fast` disagree on a corpus request, or exceed the memory or start-up budget. `--standard-signing` also has `fast` and `fast-native` reproduce the standard-profile public key and signature from `Tests/Spec.lean`, once serially and once with `--parallel` preparation and signing, and the whole corpus is replayed with `--parallel` |
 | `benchVerify --trees`, `benchVerify-native --trees` | `Formal` | `Fast.wotsOpening` differs from the complete Merkle levels (`wotsLevels`) at 129 tree addresses across both lower layers |
 | `benchVerify --leaves`, `benchVerify-native --leaves` | `Formal` | eight-leaf WOTS generation, with or without the per-tree templates (`generateTree`), differs from leaf-by-leaf `wotsPkNode`, on tails of 0–16 leaves, seeds around the rate boundary, a short public seed, and key-pair indices at each byte boundary up to 2^32 − 1 |
 | `benchVerify --fors`, `benchVerify-native --fors` | `Formal` | `Fast.forsSign` differs from the reference `Gen.forsSign` on 16 selected indices or on an out-of-range index, its SHAKE secret streams differ, an opening of one tree differs from a precomputed tree for any of the 1,024 leaves or index 1,024, or the fused signer differs from the array-based one on any of 40 tree addresses. It also checks `Span.node` against `readNode` at every offset and length up to 19 bytes, `openingRoots` against `openingRoot` for 0–K openings, and that verification's `forsRoot` recomputes the signer's root on every sample |
 | `benchVerify --recovery`, `benchVerify-native --recovery` | `Formal` | four-way recovery, eight-way `Recover.run` or `recoverNodes` differs from chain-by-chain recovery, on every prefix of up to V + 8 values, every uniform digit, an empty and an out-of-range digit list, or 101 timed digit patterns; or `verifyHeader` or `wotsDigits` differs from the byte-wise address and encoding hash, for every address kind, oversized tree addresses and seeds of N − 1, N and N + 1 bytes |
 | `benchVerify --wots`, `benchVerify-native --wots` | `Formal` | `Fast.wotsValues` differs from scalar chain stepping on edge-case and mixed digit lists, a short public seed, seeds of 93–95 bytes (a SHAKE input of 135–137 bytes), or the digits that `Fast.wotsCounter` finds for 97 messages, or a found digit list does not sum to the target |
 | `benchVerify --randomizer`, `benchVerify-native --randomizer` | `Formal` | `Fast.randomizer` and the reference `Gen.randomizer` return different results for 97 standard-key messages |
-| `scripts/fuzz_sign.py`, `scripts/fuzz_verify.py` | `Formal differential campaign` | fast Lean, the reference runner, `evm/sphincs.py`, leanVM or the Solidity verifier disagree |
+| `scripts/fuzz_sign.py`, `scripts/fuzz_verify.py` | `Formal differential campaign` | fast Lean (`fast`, and `fast-native --parallel` for signing), the reference runner, `evm/sphincs.py` or leanVM disagree. The Solidity verifier is compared only under `--solidity`, which the scheduled campaign does not pass; run it locally as in the README |
 
 ### The CPU-specific build
 

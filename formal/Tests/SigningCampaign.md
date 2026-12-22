@@ -1,5 +1,7 @@
 # Key generation and signing campaign
 
+Parameters: 20-byte nodes, 40-byte messages, 6772-byte signatures; leanVM bindings 0.25.0 compared.
+
 Seed 20261215: standard-profile keys: 8; automated-profile keys: 1;
 6 messages per key (57 signing requests, including wrong-length messages).
 A `keygen` or `sign` row counts the public keys or signatures (or refusals) that had to equal fast Lean's.

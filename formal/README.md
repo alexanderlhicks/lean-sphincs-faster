@@ -220,8 +220,8 @@ python3 scripts/fuzz_verify.py --seed 829 --mutations 16384 --workers 4 \
 ```
 
 Each stage appends disagreements to a mismatch file under `.lake`, with the original request and
-every answer. Pass `--replay` with that file to rerun those requests. The typed Solidity ABI omits
-requests with keys or messages of the wrong length.
+every answer. Pass `--replay` with that file to rerun those requests. Requests with keys or messages of the
+wrong length go through the typed Solidity ABI too: `ILeanSphincs` returns `false` for them.
 
 The results below come from the 160-bit parameters with leanVM bindings 0.25.0, for both the
 portable and the native fast runner. The seed-20261215 signing run generated nine keys and made 57 signing requests. It found no
