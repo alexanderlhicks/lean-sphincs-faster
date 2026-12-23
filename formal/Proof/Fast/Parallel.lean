@@ -27,4 +27,10 @@ theorem parallelMap_eq {α β : Type} (f : α → β) (inputs : List α) (batchS
   change ((Spec.chunks inputs batchSize).map (List.map f)).flatten = inputs.map f
   rw [← List.map_flatten, chunks_flatten]
 
+theorem runParallel_eq {α : Type} (jobs : List (Unit → α)) :
+    runParallel jobs = jobs.map (· ()) := by
+  unfold runParallel
+  rw [List.map_map]
+  rfl
+
 end leanSphincs.Fast

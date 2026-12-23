@@ -2,6 +2,7 @@ module
 
 public import Fast.Counter
 public import HashSigTools.Proof.Eight
+public import HashSigTools.Proof.Leaf8
 public import Proof.Fast.Nodes
 import Proof.Spec.BridgeSign
 
@@ -117,20 +118,43 @@ theorem counterLoop4_eq (template : Sum Packed Bytes) (n c : Nat) :
       rw [counterLoop4_step]
       simp only [counterDigest4_eq, ih n (by omega), counterLoop, Nat.add_assoc, Nat.reduceAdd]
 
+private theorem lane_counterWide (block : Packed) (c k : Nat) (hk : k < 8) :
+    Eight.lane (counterWide (counterTemplates block) c) k = setCounter block (c + k) := by
+  match k, hk with
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => rfl
+
 private theorem counterWeights8_eq (block : Packed) (c : Nat) :
-    counterWeights8 block c =
+    counterWeights8 (counterTemplates block) c =
       let w := fun i ↦ digestWeight (counterDigest (.inl block) i)
       ⟨⟨w c, w (c + 1), w (c + 2), w (c + 3)⟩,
        ⟨w (c + 4), w (c + 5), w (c + 6), w (c + 7)⟩⟩ := by
-  unfold counterWeights8
+  have h (k : Nat) (hk : k < 8) :
+      Eight.lane (Eight.permuteWide (counterWide (counterTemplates block) c)) k =
+        permute (setCounter block (c + k)) := by
+    rw [Leaf8.lane_permuteWide _ _ hk, lane_counterWide _ _ _ hk]
+  have w (k : Nat) (hk : k < 8) :
+      (fun s : Packed ↦ laneWeight s.a00 s.a01 s.a02)
+        (Eight.lane (Eight.permuteWide (counterWide (counterTemplates block) c)) k) =
+        digestWeight (counterDigest (.inl block) (c + k)) := by
+    rw [h k hk]
+    unfold counterDigest digestWeight packedDigest
+    rfl
+  have w0 := w 0 (by decide)
+  have w1 := w 1 (by decide)
+  have w2 := w 2 (by decide)
+  have w3 := w 3 (by decide)
+  have w4 := w 4 (by decide)
+  have w5 := w 5 (by decide)
+  have w6 := w 6 (by decide)
+  have w7 := w 7 (by decide)
+  rw [Nat.add_zero] at w0
   dsimp only
-  rw [Eight.permute8_eq]
-  unfold counterDigest digestWeight packedDigest
+  rw [← w0, ← w1, ← w2, ← w3, ← w4, ← w5, ← w6, ← w7]
   rfl
 
-private theorem counterLoop8_step (block : Packed) (n c : Nat) :
-    counterLoop8 block (n + 8) c =
-    let ws := counterWeights8 block c
+private theorem counterLoop8_step (block : Packed) (t : Eight.Wide) (n c : Nat) :
+    counterLoop8 block t (n + 8) c =
+    let ws := counterWeights8 t c
     if ws.lo.a = T then counterHit block c
     else if ws.lo.b = T then counterHit block (c + 1)
     else if ws.lo.c = T then counterHit block (c + 2)
@@ -139,12 +163,12 @@ private theorem counterLoop8_step (block : Packed) (n c : Nat) :
     else if ws.hi.b = T then counterHit block (c + 5)
     else if ws.hi.c = T then counterHit block (c + 6)
     else if ws.hi.d = T then counterHit block (c + 7)
-    else counterLoop8 block n (c + 8) := rfl
+    else counterLoop8 block t n (c + 8) := rfl
 
 set_option maxRecDepth 8192 in
 attribute [local irreducible] counterDigest counterWeights8 in
 theorem counterLoop8_eq (block : Packed) (n c : Nat) :
-    counterLoop8 block n c = counterLoop (.inl block) n c := by
+    counterLoop8 block (counterTemplates block) n c = counterLoop (.inl block) n c := by
   induction n using Nat.strongRecOn generalizing c with
   | ind n ih =>
     match n with

@@ -165,7 +165,8 @@ def main():
                         help="which optimized executable to check")
     parser.add_argument("--fast-only", action="store_true", help="skip the reference runner")
     parser.add_argument("--standard-signing", action="store_true",
-                        help="also reproduce the standard signing vector with serial and parallel preparation")
+                        help="also reproduce the standard signing vector serially and with --parallel, "
+                             "and replay the corpus with --parallel")
     parser.add_argument("--cases", type=Path)
     parser.add_argument("--expected", type=Path)
     parser.add_argument("--max-rss-mib", type=float)
@@ -195,6 +196,7 @@ def main():
         signing = standard_signing_cases(cases)
         for flags in [(), ("--parallel",)]:
             check(BIN / args.runner, signing, args.max_rss_mib, args.max_startup_ms, *flags)
+        check(BIN / args.runner, cases, args.max_rss_mib, args.max_startup_ms, "--parallel")
     if args.python_mutations:
         differential = python_verification_cases(cases, args.python_mutations, args.seed)
         print(f"sphincs.py differential verification with {args.python_mutations} mutations and seed {args.seed}")

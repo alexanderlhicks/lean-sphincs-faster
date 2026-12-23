@@ -176,4 +176,30 @@ def openings (header : Packed) (es : Eight Fors.Entry) (states : Eight Packed) :
     (nodeAt levels k A 0, nodeAt [low] k 0 s ++
       ((List.range A).map fun z ↦ nodeAt levels k z ((s / 2 ^ z).xor 1)).flatten)
 
+/-- The lowest `A - 3` levels of one tree as eight subtrees, one per lane. Lane `k` holds the
+subtree over the `k`-th eighth of the leaves, and row `j` of a level holds node `j` of each
+subtree. A subtree's addresses are those of its part of the full tree: `c * 2 ^ (A - z) +
+k * 2 ^ (A - 3 - z) + j`, which the template splits as `(8 * c + k) * 2 ^ (A - 3 - z)` OR `j`. -/
+def subtrees (header : Packed) (c : Nat) (secrets : Array Node) : List (Array Nodes8) :=
+  let m := A - 3
+  let low := Array.ofFn (n := 2 ^ m) fun j ↦
+    Nodes8.ofLanes fun k ↦ secrets.getD (k * 2 ^ m + j) ⟨0, 0, 0⟩
+  let level := fun z ↦ templates (withHeight header z) fun k ↦ (8 * c + k) * 2 ^ (m - z)
+  merkle level m (leafRow (level 0) low)
+
+/-- One full tree from its `2 ^ A` secrets: the eight subtrees in lanes, then the three levels
+above their roots hashed alone. Node `j` of level `z < A - 3` is node `j % 2 ^ (A - 3 - z)` of
+subtree `j / 2 ^ (A - 3 - z)`. -/
+def single (header : Packed) (s c : Nat) (secrets : Array Node) : Bytes × Bytes :=
+  let m := A - 3
+  let levels := subtrees header c secrets
+  let roots := (levels.getD m #[]).getD 0 zero
+  let top := merkleNodes (fun z ↦ ⟨withHeight header (z + m), c * 2 ^ (A - (z + m))⟩) 3
+    (Array.ofFn (n := 8) fun k ↦ roots.get k)
+  let low := (List.range m).map fun z ↦
+    let j := (s / 2 ^ z).xor 1
+    nodeAt levels (j / 2 ^ (m - z)) z (j % 2 ^ (m - z))
+  let high := (List.range 3).map fun z ↦ Fast.nodeAt top z ((s / 2 ^ (z + m)).xor 1)
+  (Fast.nodeAt top 3 0, writeNode (secrets.getD s ⟨0, 0, 0⟩) ++ (low ++ high).flatten)
+
 end leanSphincs.Fast.Fors8

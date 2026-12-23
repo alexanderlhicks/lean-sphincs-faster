@@ -131,13 +131,15 @@ private theorem collect_eq (header : Packed) (xs : List Fors.Material) (roots si
     rw [List.foldl_cons, forsSigningStep, ← ih]
     simp only [List.map_cons, List.flatten_cons, List.append_assoc]
 
-private theorem openings_eq (header : Packed) (input : Nat → Bytes) (xs : List Fors.Entry) :
-    forsOpenings header input xs =
+private theorem openings_eq (parallel : Bool) (header : Packed) (input : Nat → Bytes)
+    (xs : List Fors.Entry) :
+    forsOpenings parallel header input xs =
       (xs.map fun x ↦ (x, Fors.single 15 (Fors.initial (input x.2)))).foldl
         (forsSigningStep header) ([], []) := by
   rw [← collect_eq]
-  simp only [forsOpenings, Fors.mapDerived_eq _ _ (forsBatch_eq header), List.map_map, List.nil_append,
-    Function.comp_def]
+  cases parallel <;>
+  simp only [forsOpenings, runParallel_eq, forsSingle_eq, Fors.mapDerived_eq _ _ (forsBatch_eq header),
+    List.map_map, List.nil_append, Function.comp_def, Bool.false_eq_true, ↓reduceIte]
 
 attribute [local irreducible] hashes Gen.forsNode Gen.secrets Gen.merkle forsSigningOpening in
 private theorem forsSigningStep_eq (P : Bytes) (tree keypair : Nat) (hP : P.length = N)
@@ -175,9 +177,9 @@ private def referenceForsSignWith (P : Bytes) (tree keypair : Nat) (indices : Li
   pure (key, sig)
 
 attribute [local irreducible] hashes Gen.th Gen.merkle forsSigningStep in
-private theorem forsSignWith_eq (P : Bytes) (tree keypair : Nat) (indices : List Nat)
-    (input : Nat → Bytes) (hP : P.length = N) :
-    forsSignWith P tree keypair indices input =
+private theorem forsSignWith_eq (parallel : Bool) (P : Bytes) (tree keypair : Nat)
+    (indices : List Nat) (input : Nat → Bytes) (hP : P.length = N) :
+    forsSignWith parallel P tree keypair indices input =
       referenceForsSignWith P tree keypair indices (fun c ↦ forsMaterial (input c)) := by
   unfold forsSignWith referenceForsSignWith
   simp only [Id.run, Bind.bind, Pure.pure, hashNode_eq]
@@ -190,13 +192,14 @@ private theorem forsSignWith_eq (P : Bytes) (tree keypair : Nat) (indices : List
     exact forsSigningStep_eq P tree keypair hP input acc entry
 
 attribute [local irreducible] hashes Gen.merkle referenceForsSignWith forsSignWith in
-private theorem forsSign_eq (P S : Bytes) (tree keypair : Nat) (indices : List Nat) :
-    forsSign P S tree keypair indices = Gen.forsSign hashes P S tree keypair indices := by
+theorem forsSign_eq (P S : Bytes) (tree keypair : Nat) (indices : List Nat)
+    (parallel : Bool) :
+    forsSign P S tree keypair indices parallel = Gen.forsSign hashes P S tree keypair indices := by
   unfold forsSign
   split
   · rfl
   · rename_i h
-    rw [forsSignWith_eq _ _ _ _ _ (Classical.not_not.mp h)]
+    rw [forsSignWith_eq _ _ _ _ _ _ (Classical.not_not.mp h)]
     unfold referenceForsSignWith Gen.forsSign
     rfl
 
@@ -209,6 +212,23 @@ theorem wotsOpening_eq (P S : Bytes) (layer tree leaf : Nat) :
   change _ = Fors.opening (treeParentLevel P layer tree) (fun z ↦ (leaf / 2 ^ z).xor 1) 5
     (LeafBatch.generateTree P S layer tree (List.range (2 ^ 5))).toArray
   rfl
+
+/-- Four tasks of eight leaves give the 32 leaves in order. -/
+theorem wotsOpening_parallel (P S : Bytes) (layer tree leaf : Nat) :
+    wotsOpening P S layer tree leaf true = wotsOpening P S layer tree leaf := by
+  unfold wotsOpening
+  simp only [↓reduceIte, Bool.false_eq_true, runParallel_eq, List.map_map, Function.comp_def,
+    LeafBatch.generate_eq]
+  have h : (List.map (fun x ↦ List.map (wotsPkNode P S layer tree) (List.range' (8 * x) 8))
+      (List.range 4)).flatten = (List.range 32).map (wotsPkNode P S layer tree) := by
+    rw [show (List.range 32) = ((List.range 4).map fun q ↦ List.range' (8 * q) 8).flatten by decide,
+      List.map_flatten, List.map_map]
+    rfl
+  rw [h]
+
+theorem forsSign_parallel (P S : Bytes) (tree keypair : Nat) (indices : List Nat) :
+    forsSign P S tree keypair indices true = forsSign P S tree keypair indices := by
+  rw [forsSign_eq, forsSign_eq]
 
 private theorem lower_opening (P S : Bytes) (layer tree leaf : Nat) (hl : layer < 2) :
     wotsOpening P S layer tree leaf =
@@ -309,5 +329,58 @@ theorem signPrepared_eq (key : PreparedKey) (m : Bytes) :
     dsimp only
     rw [← signTop_eq]
     cases signTop key index M1 <;> rfl
+
+private theorem signLower_fast (key : SecretKey) (index layer : Nat) (message : Bytes)
+    (hP : key.P.length = N) (hl : layer < 2) :
+    signLower key index layer message =
+      (wotsSign key.P key.S layer (position index layer).1 (position index layer).2 message).map
+        fun w ↦ (w ++ (wotsOpening key.P key.S layer (position index layer).1 (position index layer).2).2,
+          (wotsOpening key.P key.S layer (position index layer).1 (position index layer).2).1) := by
+  unfold signLower
+  rw [ite_eq_right (by omega)]
+  generalize position index layer = p
+  rcases p with ⟨tree, leaf⟩
+  dsimp only
+  cases wotsSign key.P key.S layer tree leaf message <;> rfl
+
+/-- Running the layers as tasks gives the signature of signing one layer after another. -/
+theorem signParallel_signPrepared (key : PreparedKey) (m : Bytes) :
+    signParallel key m = signPrepared key m := by
+  unfold signParallel
+  by_cases h : m.length ≠ MSG_LEN ∨ key.P.length ≠ N
+  · simp only [h, ↓reduceIte]; rfl
+  · simp only [h, ↓reduceIte]
+    have hm : m.length = MSG_LEN := by omega
+    have hP : key.seedKey.P.length = N := by simp only [PreparedKey.seedKey]; omega
+    unfold signPrepared
+    simp only [hm, ne_eq, not_true_eq_false, ↓reduceIte, Id.run, Bind.bind, Pure.pure]
+    generalize randomizer key.seedKey m ATTEMPTS _ = r
+    rcases r with _ | ⟨R, index, indices⟩
+    · rfl
+    dsimp only
+    unfold signLayers layerJobs layerJob
+    simp only [forsSign_parallel, wotsOpening_parallel]
+    simp only [signLower_fast _ _ _ _ hP (by decide : 0 < 2), signLower_fast _ _ _ _ hP (by decide : 1 < 2)]
+    generalize forsSign key.P key.S (position index 0).1 (position index 0).2 indices = fors
+    rcases fors with ⟨M, fors⟩
+    simp only [Task.spawn, ite_true, show (1 : Nat) = 0 ↔ False by decide, ite_false,
+      PreparedKey.seedKey]
+    generalize wotsOpening key.P key.S 0 (position index 0).1 (position index 0).2 = o0
+    generalize wotsOpening key.P key.S 1 (position index 1).1 (position index 1).2 = o1
+    cases wotsSign key.P key.S 0 (position index 0).1 (position index 0).2 M with
+    | none => rfl
+    | some w0 =>
+      simp only [Option.map_some]
+      cases wotsSign key.P key.S 1 (position index 1).1 (position index 1).2 o0.1 with
+      | none => rfl
+      | some w1 =>
+        simp only [Option.map_some]
+        cases signTop key index o1.1 with
+        | none => rfl
+        | some t => simp [List.append_assoc]
+
+theorem signParallel_eq (key : PreparedKey) (m : Bytes) :
+    signParallel key m = Id.run (Gen.sign hashes key.toSecretKey m) := by
+  rw [signParallel_signPrepared, signPrepared_eq]
 
 end leanSphincs.Fast

@@ -27,7 +27,7 @@ check, which every build repeats.
 | File at `da3cf13` | In this tree | Checked by |
 | --- | --- | --- |
 | `Statements/` | unchanged | `git diff da3cf13 -- formal/Statements` shows only the new `Implementation.lean` |
-| `StatementsCheck.lean` | the pinned text plus new sections: implementation theorems, the audit equalities, values of the parameters and encoders | `git diff da3cf13 -- formal/StatementsCheck.lean` shows additions only |
+| `StatementsCheck.lean` | the pinned text plus new sections: implementation theorems, the audit equalities, values of the parameters and encoders | `git diff da3cf13 -- formal/StatementsCheck.lean` shows additions, apart from the `#print leanSphincs.Model.KeccakState` block, which changes with the abbreviation in the next row |
 | `Model/RandomPermutationModel.lean` | `KeccakState` is an abbreviation of `leanSphincs.KeccakState`, the same type `Vector UInt64 25` | `example : Model.KeccakState = Vector UInt64 25 := rfl` in `StatementsCheck.lean` |
 | Other `Model/` files | unchanged | `git diff da3cf13 -- formal/Model` |
 | `Scheme/Keccak.lean`, `Scheme/Shake.lean` | moved to `Scheme/Core/`, which imports only Lean's `Init`. SHAKE256 now flattens the squeezed blocks once (`readPrefix`) instead of once per byte | `Audit/Migration.lean`: `Keccak.keccak256With_eq` and `Keccak.shake256With_eq` (via `readPrefix_eq`) |

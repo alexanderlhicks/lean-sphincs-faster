@@ -1,6 +1,13 @@
 import leanSphincs
 import Audit.Migration
 import Fast.Csimp
+-- Library modules that the three imports above do not reach, so that the scan below sees them too.
+import Fast.Absorb
+import Fast.Keccak
+import Proof.Fast.Pack
+import Proof.Fast.Round
+import HashSigTools.Fast.Tree8
+import HashSigTools.Proof.Tree8
 
 /-!
 A check: this file adds no axiom. It fails to build if a headline theorem, or any declaration of any
@@ -85,6 +92,10 @@ algorithms (`Spec.keygen`, `Spec.sign`, `Spec.verify`) do not depend on `Classic
 /-- info: 'leanSphincs.Implementation.prepared_sign_eq_reviewed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms leanSphincs.Implementation.prepared_sign_eq_reviewed
+
+/-- info: 'leanSphincs.Implementation.parallel_sign_eq_reviewed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms leanSphincs.Implementation.parallel_sign_eq_reviewed
 
 /-- info: 'leanSphincs.seedRecoveryStandardUsers' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
