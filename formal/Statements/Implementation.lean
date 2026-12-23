@@ -97,7 +97,7 @@ theorem prepareUsing_eq_reviewed (parallel : Bool) (seed : Bytes) (height : Nat)
 theorem prepare_eq_reviewed (seed : Bytes) (height : Nat) :
     simulateQ (Forward.forwardOnly Keccak.keccakF1600) (Spec.keygen seed height) =
       .ok ((Fast.prepare seed height).map id Fast.PreparedKey.toSecretKey) :=
-  prepareUsing_eq_reviewed (height ≥ 18) seed height
+  prepareUsing_eq_reviewed (height ≥ 20) seed height
 
 /-- The runner signs exactly as the reviewed scheme signs with the decoded key. -/
 theorem prepared_sign_eq_reviewed (key : Fast.PreparedKey) (message : Bytes) :

@@ -1,7 +1,7 @@
 module
 
 public import HashSigTools.Proof.Chains
-public import HashSigTools.Proof.Chain18
+public import HashSigTools.Proof.Chain20
 public import HashSigTools.Proof.ShakeChains
 public import HashSigTools.Proof.Chain8
 public import Fast.Wots
@@ -10,6 +10,7 @@ public import Proof.Fast.Tree
 public import Proof.Fast.Signature
 public import Proof.Fast.Counter
 public import Proof.Fast.Compression
+import Mathlib.Tactic.IntervalCases
 
 @[expose] public section
 
@@ -24,7 +25,7 @@ theorem chainTemplate_eq (P : Bytes) (layer tree leaf chainIndex : Nat) (hP : P.
   simp [chainHead, treePrefix, hP, be_length, N]
 
 private theorem chainPrefix_length (P : Bytes) (layer tree leaf chainIndex : Nat) (h : P.length = N) :
-    (chainPrefix P layer tree leaf chainIndex).length = 36 := by
+    (chainPrefix P layer tree leaf chainIndex).length = 38 := by
   simp [chainPrefix, chainHead, treePrefix, h, be_length, N]
 
 private theorem chainPrefix_append (P value : Bytes) (layer tree leaf chainIndex step : Nat) :
@@ -55,7 +56,7 @@ private theorem foldChain_eq (P : Bytes) (layer tree leaf chainIndex : Nat) (hP 
   | nil => rfl
   | cons step steps ih =>
     rw [List.foldl_cons, List.foldlM_cons,
-      ← chainStep_eq _ _ _ _ _ _ _ hP (writeNode_length node), readNode_writeNode]
+      ← chainStep_eq _ _ _ _ _ _ _ hP (writeNode_length node), readNode_writeNode, chainStep_mask]
     exact ih _
 
 theorem chainNodes_eq (P : Bytes) (layer tree leaf chainIndex : Nat) (node : Node)
@@ -68,10 +69,18 @@ theorem chainNodes_eq (P : Bytes) (layer tree leaf chainIndex : Nat) (node : Nod
 
 theorem readChainValue_eq (value : Bytes) (h : value.length = N) :
     readChainValue value = readNode value := by
-  have hout (i : Nat) (hi : 18 ≤ i) : value[i]? = none :=
+  have hout (i : Nat) (hi : 20 ≤ i) : value[i]? = none :=
     List.getElem?_eq_none (by simpa only [h, N] using hi)
   simp (disch := decide) [readChainValue, popWord_eq, readNode, readWord, byte_list,
     List.getD_eq_getElem?_getD, List.getElem?_drop, hout]
+  generalize value[16]?.getD 0 = a
+  generalize value[17]?.getD 0 = b
+  generalize value[18]?.getD 0 = c
+  generalize value[19]?.getD 0 = d
+  apply UInt64.eq_of_toBitVec_eq
+  apply BitVec.eq_of_getLsbD_eq
+  intro j hj
+  interval_cases j <;> simp [BitVec.shiftLeft_eq']
 
 theorem writeChainValue_eq (node : Node) : writeChainValue node = writeNode node := rfl
 
@@ -103,14 +112,14 @@ theorem recoverNodes_eq (header : Packed) (ds : List Nat) (values : List Node) :
   split
   · simp only [Recover.run_eq, List.getD_eq_getElem?_getD, List.getElem?_toArray]
     rfl
-  · simp only [recoverFour, FastKeccak.Chain.recover_eq _ _ _ Chain18.run_eq, List.map_map,
+  · simp only [recoverFour, FastKeccak.Chain.recover_eq _ _ _ Chain20.run_eq, List.map_map,
       Function.comp_def, List.getD_eq_getElem?_getD, List.getElem?_toArray]
     rfl
 
 theorem chunks_starts (input : Bytes) (groups : Nat) :
-    chunks (hashes.shake256 input (groups * 72)) N =
+    chunks (hashes.shake256 input (groups * 80)) N =
       (ShakeChains.starts input groups).map writeNode := by
-  change chunks (shake256 input (groups * 72)).toList N = _
+  change chunks (shake256 input (groups * 80)).toList N = _
   rw [← ShakeChains.starts_eq]
   generalize ShakeChains.starts input groups = xs
   induction xs with
@@ -129,14 +138,16 @@ theorem wotsPkNode_eq (P S : Bytes) (layer tree leaf : Nat) :
   split
   · rename_i hp
     rw [compress_eq, List.flatMap_def, Chain8.endpoints_eq, ShakeChains.endpoints_eq,
-      show V * N = V / 4 * 72 by decide, chunks_starts,
+      show V * N = V / 4 * 80 by decide, chunks_starts,
       List.zipIdx_map, List.map_map, List.map_map]
     congr 1
     apply congrArg List.flatten
     apply List.map_congr_left
     rintro ⟨v, i⟩ _
     dsimp only [Function.comp, Prod.map, id]
-    exact chainNodes_eq P layer tree leaf i v 0 (W - 1) hp
+    have h := chainNodes_eq P layer tree leaf i v 0 (W - 1) hp
+    rw [Nat.sub_zero] at h
+    exact h
   · rw [hashNode_eq]
     congr 1
     apply congrArg List.flatten
@@ -153,7 +164,7 @@ theorem wotsValues_eq (P S : Bytes) (layer tree leaf : Nat) (ds : List Nat) :
   split
   · rename_i hp
     simp only [Gen.wotsSecrets, Gen.secrets, Functor.map, Id.run]
-    rw [show V * N = V / 4 * 72 by decide, chunks_starts, List.zipIdx_map,
+    rw [show V * N = V / 4 * 80 by decide, chunks_starts, List.zipIdx_map,
       SignChains.run_eq, List.flatMap_def, List.map_map, List.map_map]
     apply congrArg List.flatten
     apply List.map_congr_left

@@ -9,8 +9,7 @@ sys.path.insert(0, str(FORMAL / "vendor/hashsig-tools/python"))
 from hashsig_tools.campaign import batches, load_native_verifier, mutate_bytes, run_campaign
 from hashsig_tools.session import RunnerSession
 
-sys.path.insert(0, str(FORMAL.parent / "evm"))
-from gen import A, K, LAYERS, N, V, sphincs
+from pysphincs import A, K, LAYERS, N, V, sphincs
 
 
 FIELDS = ("pk", "message", "signature")
@@ -147,7 +146,7 @@ def main():
         coverage_notes=["The surrogate row uses only standard-profile fixtures. The high top-path row uses any fixture.",
                         "Each counter regrind changes the WOTS digits at the named layer and passes all digit checks."],
         expected_exit=lambda kind: "root" if kind.startswith("counterRegrind") else None,
-        solidity_compatible=lambda request: len(request["pk"]) == 4*N and len(request["message"]) == 2*sphincs.MSG_LEN,
+        solidity_compatible=lambda request: True,
         solidity_disagreements=solidity_disagreements,
     )
 

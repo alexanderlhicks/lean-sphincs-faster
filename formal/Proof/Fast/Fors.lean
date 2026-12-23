@@ -37,16 +37,16 @@ theorem derive_eq (input : Nat → Bytes) (entries : List Entry) :
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1500000 in
-/-- Each iteration consumes 153 consecutive rate lanes. Check all 17
+/-- Each iteration consumes 170 consecutive rate lanes. Check all 17
 groups against the continuous lane reader, with an arbitrary suffix. -/
 private theorem single_eq (n start : Nat) (s : Packed) :
     nodes (single n s) = ShakeChains.consume (fun _ ↦ id) start (n * 17 + 1)
-      (ShakeChains.squeezeLanes (n * 9) s) := by
+      (ShakeChains.squeezeLanes (n * 10) s) := by
   induction n generalizing start s with
   | zero => rfl
   | succ n ih =>
     rw [single, Nat.succ_mul, Nat.succ_mul]
-    have h := ih (start + 68) (next (blocks 9 s))
+    have h := ih (start + 68) (next (blocks 10 s))
     simp only [blocks] at h ⊢
     unfold prepend17
     simp only [nodes, h]

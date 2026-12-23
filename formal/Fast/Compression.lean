@@ -8,8 +8,8 @@ namespace leanSphincs.Fast
 
 open Spec FastKeccak
 
+/-- The 42-byte header leaves 20-byte nodes off lane boundaries, so this hashes the serialized bytes. -/
 def compress (P addr : Bytes) (nodes : List Node) : Node :=
-  let d := Compression.digest (P ++ addr) nodes
-  ⟨d[0], d[1], d[2].toUInt16⟩
+  hashNode (P ++ addr ++ nodes.flatMap writeNode)
 
 end leanSphincs.Fast

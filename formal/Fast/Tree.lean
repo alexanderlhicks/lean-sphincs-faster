@@ -9,26 +9,32 @@ namespace leanSphincs.Fast
 
 open Spec FastKeccak
 
-/-- The public seed and the address through its key-pair word, occupying four lanes. -/
+/-- The public seed and the address through its key-pair word: 34 bytes, the last two in lane 4. -/
 def treePrefix (P : Bytes) (layer tree kind keypair : Nat) : Bytes :=
   P ++ be 1 layer ++ be 8 tree ++ be 1 kind ++ be 4 keypair
 
-@[inline] def heightLane (height : Nat) : UInt64 :=
-  Chain18.addressWord height
+/-- The height's four big-endian bytes are input bytes 34–37, bits 16–47 of lane 4. -/
+@[inline] def heightBits (height : Nat) : UInt64 :=
+  let w := height.toUInt32
+  ((w >>> 24).toUInt8.toUInt64 <<< 16) ||| ((w >>> 16).toUInt8.toUInt64 <<< 24) |||
+    ((w >>> 8).toUInt8.toUInt64 <<< 32) ||| (w.toUInt8.toUInt64 <<< 40)
 
 def withHeight (header : Packed) (height : Nat) : Packed :=
-  { header with a04 := heightLane height }
+  { header with a04 := header.a04 ||| heightBits height }
 
-/-- The 76-byte parent input followed by Keccak padding. The right child's lanes start
-18 bytes after the left child's lanes, so their boundary falls inside lane 7. -/
+/-- The 82-byte parent input followed by Keccak padding. The index fills bytes 38–41 as a chain
+step does, the left child bytes 42–61 and the right child bytes 62–81. -/
 def parentBlock (template : Packed) (index : Nat) (left right : Node) : Packed :=
+  let lh := left.hi &&& 0xFFFFFFFF
+  let rh := right.hi &&& 0xFFFFFFFF
   { template with
-    a04 := template.a04 ||| counterLane index
-    a05 := left.lo
-    a06 := left.mid
-    a07 := left.hi.toUInt64 ||| (right.lo <<< 16)
-    a08 := (right.lo >>> 48) ||| (right.mid <<< 16)
-    a09 := (right.mid >>> 48) ||| (right.hi.toUInt64 <<< 16) ||| 0x100000000
+    a04 := template.a04 ||| Chain20.stepHigh index
+    a05 := Chain20.stepLow index ||| (left.lo <<< 16)
+    a06 := (left.lo >>> 48) ||| (left.mid <<< 16)
+    a07 := (left.mid >>> 48) ||| (lh <<< 16) ||| (right.lo <<< 48)
+    a08 := (right.lo >>> 16) ||| (right.mid <<< 48)
+    a09 := (right.mid >>> 16) ||| (rh <<< 48)
+    a10 := (rh >>> 16) ||| 0x10000
     a16 := 0x8000000000000000 }
 
 def parentHash (header : Packed) (height index : Nat) (left right : Node) : Node :=

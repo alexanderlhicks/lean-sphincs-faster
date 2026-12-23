@@ -1,6 +1,6 @@
 module
 
-public import Audit.Pin28e21de.Spec
+public import Audit.Pinda3cf13.Spec
 public import Scheme.Spec
 public import Proof.Spec.BridgeKeygen
 import all Batteries.Data.List.Basic
@@ -8,10 +8,12 @@ import all Batteries.Data.List.Basic
 @[expose] public section
 
 /-!
-# The specification is the audited one
+# The specification is the pinned upstream one
 
-`Audit/Pin28e21de/` holds the scheme's three files as audit pin `28e21de` reviewed them. The theorems
-below show that the specification of this tree computes exactly what the audited one computes, query by
+`Audit/Pinda3cf13/` holds the scheme's three files as upstream commit `da3cf13` has them, the
+160-bit specification that upstream's `audit/audit-scope.md` scopes. (The audit of `28e21de` covered
+the earlier 143-bit parameters.) The theorems
+below show that the specification of this tree computes exactly what the pinned one computes, query by
 query: key generation, signing, verification and the scheme of each profile. The audited secret key is
 a structure of its own with the same fields (`StatementsCheck.lean` prints both), carried over by
 `SecretKey.current`.
@@ -19,7 +21,7 @@ a structure of its own with the same fields (`StatementsCheck.lean` prints both)
 
 open OracleComp
 
-namespace leanSphincs.Audit28e21de
+namespace leanSphincs.Auditda3cf13
 
 /-! ### The sponges -/
 
@@ -160,7 +162,7 @@ theorem keygen_eq (S : Bytes) (b : ℕ) :
     (fun r ↦ (r.1, r.2.current)) <$> keygen S b = leanSphincs.Spec.keygen S b := by
   simp only [keygen, leanSphincs.Spec.keygen, leanSphincs.Spec.Gen.keygen, shake256_eq, wotsPk_eq, merkle_eq,
     treeNode_eq, secrets_eq]
-  by_cases hb : b < 18 <;>
+  by_cases hb : b < 20 <;>
     simp only [hb, ↓reduceIte, map_bind, map_pure, SecretKey.current] <;> rfl
 
 theorem wotsSign_eq : wotsSign = leanSphincs.Spec.wotsSign := by
@@ -194,4 +196,4 @@ theorem verify_eq : verify = leanSphincs.Spec.verify := by
 
 end Spec
 
-end leanSphincs.Audit28e21de
+end leanSphincs.Auditda3cf13

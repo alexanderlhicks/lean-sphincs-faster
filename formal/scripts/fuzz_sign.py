@@ -18,8 +18,7 @@ from check_runners import BIN, FORMAL
 sys.path.insert(0, str(FORMAL / "vendor/hashsig-tools/python"))
 from hashsig_tools.session import RunnerSession  # noqa: E402
 
-sys.path.insert(0, str(FORMAL.parent / "evm"))
-from gen import sphincs  # noqa: E402  (gen replaces sphincs.py's sponges by pycryptodome and hashlib)
+from pysphincs import sphincs  # noqa: E402  (sphincs.py with pycryptodome's and hashlib's sponges)
 
 
 PROFILES = {"standard": sphincs.STANDARD, "automated": sphincs.AUTOMATED}
@@ -30,7 +29,7 @@ class Buffer(ctypes.Structure):
 
 
 class LeanVM:
-    """leanVM bindings 0.23.0. Its 32-byte-seed key is the standard profile's."""
+    """leanVM bindings 0.25.0. Its 32-byte-seed key is the standard profile's."""
 
     def __init__(self, library):
         self.lib = ctypes.CDLL(str(Path(library).resolve()))
@@ -54,7 +53,11 @@ class LeanVM:
     def sign(self, key, message):
         out = Buffer()
         status = self.lib.lpq_sphincs_secret_key_sign(key, message, ctypes.c_size_t(len(message)), ctypes.byref(out))
-        return self._take(out) if status == 0 else None
+        if status == 1:
+            return None  # a checked refusal; 2 is a caught Rust panic, which must not pass as one
+        if status != 0:
+            raise RuntimeError(f"leanVM returned an unexpected status {status}")
+        return self._take(out)
 
     def destroy(self, key):
         self.lib.lpq_sphincs_secret_key_destroy(key)
@@ -104,7 +107,7 @@ def run_job(job, library, reference_messages, fast_runner="fast"):
                            for m in job["messages"]]
     signatures = [{"fast": s} for s in fast_signatures]
 
-    # Python key generation of the automated profile hashes 2^18 one-time keys: it takes about an hour.
+    # Python key generation of the automated profile hashes 2^20 one-time keys: it takes hours on one core.
     if profile == "standard":
         python_pk, python_sk = sphincs.keygen(key_seed, PROFILES[profile])
         pk["python"] = python_pk.hex()
@@ -202,7 +205,7 @@ def main():
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--fast-runner", choices=["fast", "fast-native"], default="fast",
                         help="fast executable to compare; fast-native comes from python3 -m hashsig_tools.native")
-    parser.add_argument("--leanvm", type=Path, help="shared library linked from leanVM bindings 0.23.0")
+    parser.add_argument("--leanvm", type=Path, help="shared library linked from leanVM bindings 0.25.0")
     parser.add_argument("--replay", type=Path, help="rerun the keys and messages of saved mismatches")
     parser.add_argument("--mismatches", type=Path, default=FORMAL / ".lake/sign-mismatches.jsonl")
     parser.add_argument("--emit-valid", type=Path, help="write the fresh valid signatures as a verification corpus")

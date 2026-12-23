@@ -19,7 +19,7 @@ three fields straight to the next hash without boxing a node. -/
   let m := mask i x.1
   ⟨(x.2.lo &&& m) ||| (v.lo &&& ~~~m),
    (x.2.mid &&& m) ||| (v.mid &&& ~~~m),
-   (x.2.hi &&& m.toUInt16) ||| (v.hi &&& ~~~m.toUInt16)⟩
+   (x.2.hi &&& m) ||| (v.hi &&& ~~~m)⟩
 
 /-- Keep the permutation output interleaved. The final selection also covers
 a signature value that was already at the endpoint. -/
@@ -41,7 +41,7 @@ def single (x : Item) : Item :=
 
 def batch4 (xs : Four Item) : Four Item :=
   let chains := xs.map fun x ↦ Chain.mk x.2 (start x.2) x.1
-  let ys := Chain.finish4 (withHeight header) chainStep Chain18.run stop chains
+  let ys := Chain.finish4 (withHeight header) chainStep Chain20.run stop chains
   xs.zipWith (fun x y ↦ (y, x.2)) ys
 
 def batch8 (xs : Eight Item) : Eight Item :=

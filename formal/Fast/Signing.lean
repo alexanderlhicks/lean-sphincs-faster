@@ -39,11 +39,11 @@ def wotsLevels (P S : Bytes) (layer tree height : Nat) (parallel : Bool) : List 
   merkleNodes (treeParentLevel P layer tree) height leaves.toArray
 
 def prepareUsing (parallel : Bool) (seed : Bytes) (height : Nat) : Bytes × PreparedKey := Id.run do
-  let material ← hashes.shake256 (TAG ++ List.replicate 6 0 ++ be 1 height ++ adrs 0 0 KEYS ++ seed) (N + 32)
+  let material ← hashes.shake256 (TAG ++ List.replicate 8 0 ++ be 1 height ++ adrs 0 0 KEYS ++ seed) (N + 32)
   let P := material.take N
   let prf := material.drop N
   let levels := wotsLevels P seed 2 0 height parallel
-  let surrogates ← if height < 18 then Gen.secrets hashes P seed (18 - height) (adrs 2 0 SURROGATE)
+  let surrogates ← if height < 20 then Gen.secrets hashes P seed (20 - height) (adrs 2 0 SURROGATE)
     else pure []
   let root ← surrogates.zipIdx.foldlM (fun root (surrogate, i) ↦
     Gen.treeNode hashes P 2 0 (height + i + 1) 0 (root ++ surrogate)) (nodeAt levels height 0)
@@ -51,7 +51,7 @@ def prepareUsing (parallel : Bool) (seed : Bytes) (height : Nat) : Bytes × Prep
   return (P ++ root, ⟨seed, P, prf, root, height, kept, surrogates⟩)
 
 def prepare (seed : Bytes) (height : Nat) : Bytes × PreparedKey :=
-  prepareUsing (height ≥ 18) seed height
+  prepareUsing (height ≥ 20) seed height
 
 def forsParentLevel (header : Packed) (c z : Nat) : ParentLevel :=
   ⟨withHeight header z, c * 2 ^ (A - z)⟩

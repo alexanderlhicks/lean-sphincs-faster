@@ -59,7 +59,7 @@ private theorem batch4_eq (xs : Four Item) :
     batch4 header start stop xs = xs.map (single header start stop) := by
   unfold batch4
   dsimp only
-  rw [Chain.finish4_eq _ _ _ Chain18.run_eq]
+  rw [Chain.finish4_eq _ _ _ Chain20.run_eq]
   rfl
 
 private theorem batch8_eq (xs : Eight Item) :

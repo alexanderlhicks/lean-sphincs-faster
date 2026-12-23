@@ -11,7 +11,7 @@ namespace leanSphincs.Fast.Search
 open Spec FastKeccak
 
 private theorem be_split (x : Nat) :
-    be N x = be 16 (x / 65536) ++ be 2 (x % 65536) := by
+    be N x = be 18 (x / 65536) ++ be 2 (x % 65536) := by
   have hlo : be 2 (x % 65536) = be 2 x := by
     change [(x % 65536 / 256).toUInt8, (x % 65536 / 1).toUInt8] =
       [(x / 256).toUInt8, (x / 1).toUInt8]
@@ -26,20 +26,20 @@ private theorem be_split (x : Nat) :
       omega
   rw [hlo]
   unfold be
-  rw [show N = 2 + 16 by rfl, List.range_add, List.reverse_append, List.map_append,
+  rw [show N = 2 + 18 by rfl, List.range_add, List.reverse_append, List.map_append,
     ← List.map_reverse, List.map_map]
   simp only [Function.comp_def, Nat.pow_add, Nat.div_div_eq_div_mul, Nat.reducePow]
 
 set_option maxHeartbeats 850000 in
 private theorem setLow_eq (headBytes suffix : Bytes) (low : Nat)
-    (hh : headBytes.length = 16) (hs : 18 + suffix.length = 132) :
+    (hh : headBytes.length = 18) (hs : 20 + suffix.length = 120) :
     setLow (singleInit (padSingle (headBytes ++ [0, 0] ++ suffix))) low =
       singleInit (padSingle (headBytes ++ be 2 low ++ suffix)) := by
   have hl : be 2 low = [(low / 256).toUInt8, low.toUInt8] := by
     change [(low / 256).toUInt8, (low / 1).toUInt8] = _
     rw [Nat.div_one]
   rw [hl]
-  have hlen (a b : UInt8) : (headBytes ++ [a, b] ++ suffix).length = 132 := by
+  have hlen (a b : UInt8) : (headBytes ++ [a, b] ++ suffix).length = 120 := by
     simp only [List.length_append, List.length_cons, List.length_nil, hh]
     omega
   have hpad (a b : UInt8) : (headBytes ++ [a, b] ++ suffix).length < 135 := by
@@ -47,28 +47,30 @@ private theorem setLow_eq (headBytes suffix : Bytes) (low : Nat)
   simp only [setLow, singleInit, loadBlock, readWord, padSingle_byte _ (hpad _ _), hlen,
     byte_list, List.getElem?_append, List.length_append, List.length_cons, List.length_nil, hh]
   simp [UInt64.or_assoc]
+  simp only [or_left_comm64, UInt64.or_comm]
 
 private def trial (sk : SecretKey) (m : Bytes) (r : Nat) : Nat :=
   (position (Id.run (Gen.digest hashes (be N r) sk.P sk.root m)).1 2).2
 
 private theorem topLeaf_eq (s : Packed) :
     let d := digestBytes (packedDigest s)
-    topLeaf s = (position (toNat ((d.drop 20).take 3) % 2 ^ 23 * 2 ^ 5 +
-      (d.getD 23 0).toNat % 2 ^ 5) 2).2 := by
+    topLeaf s = (position (toNat ((d.drop 22).take 4) % 2 ^ 25 * 2 ^ 5 +
+      (d.getD 26 0).toNat % 2 ^ 5) 2).2 := by
   dsimp only [topLeaf, toNat, digestBytes, packedDigest, wordBytes, position]
-  change _ = ((256 * (256 * (0 + (s.a02 >>> 32).toUInt8.toNat) + (s.a02 >>> 40).toUInt8.toNat) +
-    (s.a02 >>> 48).toUInt8.toNat) % 8388608 * 32 + (s.a02 >>> 56).toUInt8.toNat % 32) / 1024 % 262144
-  rw [Nat.zero_add]
+  change _ = ((256 * (256 * (256 * (0 + (s.a02 >>> 48).toUInt8.toNat) + (s.a02 >>> 56).toUInt8.toNat) +
+    (s.a03 >>> 0).toUInt8.toNat) + (s.a03 >>> 8).toUInt8.toNat) % 33554432 * 32 +
+    (s.a03 >>> 16).toUInt8.toNat % 32) / 1024 % 1048576
+  rw [Nat.zero_add, UInt64.shiftRight_zero]
 
 private theorem trial_eq (sk : SecretKey) (m : Bytes) (r : Nat)
-    (h : N + sk.P.length + sk.root.length + FRAME.length + m.length = 132) :
+    (h : N + sk.P.length + sk.root.length + FRAME.length + m.length = 120) :
     topLeaf (permute (setLow (template sk m (r / 65536)) (r % 65536))) = trial sk m r := by
   let suffix := sk.P ++ sk.root ++ FRAME ++ m
-  have hs : 18 + suffix.length = 132 := by
+  have hs : 20 + suffix.length = 120 := by
     simp only [suffix, List.length_append]
     unfold N at h
     omega
-  have hd : (be N r ++ suffix).length = 132 := by rw [List.length_append, be_length]; exact hs
+  have hd : (be N r ++ suffix).length = 120 := by rw [List.length_append, be_length]; exact hs
   have hb : setLow (template sk m (r / 65536)) (r % 65536) =
       singleInit (padSingle (be N r ++ suffix)) := by
     rw [be_split, ← setLow_eq _ _ _ (be_length _ _) hs]
@@ -78,13 +80,12 @@ private theorem trial_eq (sk : SecretKey) (m : Bytes) (r : Nat)
   simp only [hashes, Bind.bind, Pure.pure, Id.run]
   rw [show be N r ++ sk.P ++ sk.root ++ FRAME ++ m = be N r ++ suffix by
     simp only [suffix, List.append_assoc]]
-  simp only [keccak256Short, hd, show ¬132 < 128 by decide, show 132 < Keccak.rate by decide,
-    ↓reduceIte, singleDigest]
+  simp only [keccak256Short, hd, show 120 < 128 by decide, ↓reduceIte, sparseInit_eq _ (hd ▸ (by decide : 120 < 128))]
 
 attribute [local irreducible] trial template topLeaf permute Gen.digest
 
 private theorem batch_eq (sk : SecretKey) (m : Bytes) (r : Nat)
-    (h : N + sk.P.length + sk.root.length + FRAME.length + m.length = 132)
+    (h : N + sk.P.length + sk.root.length + FRAME.length + m.length = 120)
     (hl : r % 65536 < 65528) :
     batch (template sk m (r / 65536)) (r % 65536) =
       ⟨⟨trial sk m r, trial sk m (r + 1), trial sk m (r + 2), trial sk m (r + 3)⟩,
@@ -108,7 +109,7 @@ private theorem step (sk : SecretKey) (m : Bytes) (n r : Nat) :
   cases Gen.digest hashes (be N r) sk.P sk.root m <;> rfl
 
 theorem loop_eq (sk : SecretKey) (m : Bytes) (n r : Nat)
-    (h : N + sk.P.length + sk.root.length + FRAME.length + m.length = 132)
+    (h : N + sk.P.length + sk.root.length + FRAME.length + m.length = 120)
     (hr : r < 2 ^ (8 * N)) :
     loop sk m n r (template sk m (r / 65536)) = Gen.randomizer hashes sk m n r := by
   induction n using Nat.strongRecOn generalizing r with
