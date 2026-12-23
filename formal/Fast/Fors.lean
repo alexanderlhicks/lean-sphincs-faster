@@ -39,12 +39,6 @@ def next (bs : Blocks 10) : Packed := bs.2.2.2.2.2.2.2.2.2.2
 def lastGroup (s : Packed) : List (Four Node) :=
   [ShakeChains.unpackFour s.a00 s.a01 s.a02 s.a03 s.a04 s.a05 s.a06 s.a07 s.a08 s.a09]
 
-def squeeze : Nat → Eight Packed → Eight (List (Four Node))
-  | 0, states => states.map lastGroup
-  | n + 1, states =>
-    let bs := squeeze8 10 states
-    Eight.zipWith prepend17 bs (squeeze n (bs.map next))
-
 def initial (data : Bytes) : Packed :=
   absorbWithPad Keccak.shakePadFirst (data.length / Keccak.rate)
     (pack (Vector.replicate 25 0)) data
@@ -63,19 +57,16 @@ def single : Nat → Packed → List (Four Node)
 abbrev Entry := Nat × Nat
 abbrev Material := Entry × List (Four Node)
 
-/-- Consume the eight streams before squeezing the next batch. -/
-@[specialize] def mapDerived {α : Type} (f : Material → α) (input : Nat → Bytes) :
-    List Entry → List α
+/-- Eight trees at a time by `batch`, from their first SHAKE256 states. A shorter tail squeezes
+each remaining tree alone. -/
+@[specialize] def mapDerived {α : Type} (batch : Eight Entry → Eight Packed → Eight α)
+    (f : Material → α) (input : Nat → Bytes) : List Entry → List α
   | a :: b :: c :: d :: e :: f₀ :: g :: h :: rest =>
     let entries : Eight Entry := ⟨⟨a, b, c, d⟩, ⟨e, f₀, g, h⟩⟩
-    let states := entries.map fun x ↦ initial (input x.2)
-    let ys := Eight.zipWith Prod.mk entries (squeeze 15 states)
-    f ys.lo.a :: f ys.lo.b :: f ys.lo.c :: f ys.lo.d ::
-      f ys.hi.a :: f ys.hi.b :: f ys.hi.c :: f ys.hi.d :: mapDerived f input rest
+    let ys := batch entries (entries.map fun x ↦ initial (input x.2))
+    ys.lo.a :: ys.lo.b :: ys.lo.c :: ys.lo.d ::
+      ys.hi.a :: ys.hi.b :: ys.hi.c :: ys.hi.d :: mapDerived batch f input rest
   | rest => rest.map fun x ↦ f (x, single 15 (initial (input x.2)))
-
-def derive (input : Nat → Bytes) (entries : List Entry) : List Material :=
-  mapDerived id input entries
 
 /-- Serialize only the selected secret, preserving the empty result for
 out-of-range indices. -/

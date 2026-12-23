@@ -2,6 +2,7 @@ module
 
 public import Fast.Parallel
 public import Fast.ForsTree
+public import Fast.Fors8
 public import Fast.Search
 public import Fast.LeafSource
 
@@ -73,9 +74,14 @@ def forsSigningStep (header : Packed) (acc : Bytes × Bytes) (entry : Fors.Mater
   let opening := forsEntry header entry
   (acc.1 ++ opening.1, acc.2 ++ opening.2)
 
+/-- Eight full trees at once, one per vector lane. -/
+def forsBatch (header : Packed) (es : Eight Fors.Entry) (states : Eight Packed) :
+    Eight (Bytes × Bytes) :=
+  Fors8.openings header es states
+
 /-- Collect the openings in order and concatenate each component once. -/
 def forsOpenings (header : Packed) (input : Nat → Bytes) (xs : List Fors.Entry) : Bytes × Bytes :=
-  let openings := Fors.mapDerived (forsEntry header) input xs
+  let openings := Fors.mapDerived (forsBatch header) (forsEntry header) input xs
   ((openings.map Prod.fst).flatten, (openings.map Prod.snd).flatten)
 
 def forsSignWith (P : Bytes) (tree keypair : Nat) (indices : List Nat)
@@ -89,17 +95,11 @@ def forsSign (P S : Bytes) (tree keypair : Nat) (indices : List Nat) : Bytes × 
     forsSignWith P tree keypair indices fun c ↦
       P ++ adrs 0 tree FORS_PRF keypair 0 (c * 2 ^ A) ++ S
 
-def saveSibling (_ : List Node) (sibling : Option Node) (tail : Bytes × Bytes) : Bytes × Bytes :=
-  (tail.1, (sibling.map writeNode).getD [] ++ tail.2)
-
-/-- Both lower WOTS trees have height five. Hash 16 children per batch
-until just eight nodes remain, keeping one sibling per level. -/
+/-- Both lower WOTS trees have height five: generate the 32 leaves eight per vector, then hash
+the 31 parents. -/
 def wotsOpening (P S : Bytes) (layer tree leaf : Nat) : Bytes × Bytes :=
-  let level := treeParentLevel P layer tree
-  let pick := fun z ↦ (leaf / 2 ^ z).xor 1
-  Tree8.build false (fun z ↦ (level z).block) pick saveSibling
-    (Fors.opening (fun k ↦ level (k + 2)) (fun k ↦ pick (k + 2)) 3)
-    2 0 (LeafBatch.treeSource P S layer tree 0)
+  Fors.opening (treeParentLevel P layer tree) (fun z ↦ (leaf / 2 ^ z).xor 1) 5
+    (LeafBatch.generate P S layer tree (List.range 32)).toArray
 
 def signLower (key : SecretKey) (index layer : Nat) (message : Bytes) : Option (Bytes × Bytes) :=
   if key.P.length ≠ N ∨ 2 ≤ layer then Id.run (Gen.signLayer hashes key index layer message) else do
