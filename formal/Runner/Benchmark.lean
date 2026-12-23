@@ -68,16 +68,29 @@ private def samplePhases (input : Case) : IO (Array Nat) := do
   let (index, indices) := Fast.digest (sig.take N).toBytes P root input.message
   let (tree, leaf) := position index 0
   let t2 ← IO.monoNanosNow
-  let mut node := ViewVerify.forsRoot P tree leaf indices ((sig.drop N).take (K * (A + 1) * N))
+  let forsSig := (sig.drop N).take (K * (A + 1) * N)
+  let openings := (indices.zip (forsSig.chunks ((A + 1) * N))).zipIdx
+  let roots := ViewVerify.openingRoots (verifyHeader P 0 tree FORS_TREE leaf) openings
+  let beforeForsCompression ← IO.monoNanosNow
+  let mut node := VerifyCompression.forsAt P tree leaf roots
   let t3 ← IO.monoNanosNow
   let mut rest := sig.drop (N + K * (A + 1) * N)
   let mut wots := 0
+  let mut recovery := 0
+  let mut compression := 0
   let mut climb := 0
   for layer in [:3] do
     let time ← IO.monoNanosNow
     let (tree, leaf) := position index layer
-    let some pk := ViewVerify.wotsRoot P layer tree leaf node (rest.take (4 + V * N)) |
-      throw (IO.userError "benchmark signature rejected at WOTS")
+    let sig := rest.take (4 + V * N)
+    let ds := ViewVerify.wotsDigits P layer tree leaf node (sig.take 4).toBytes
+    unless ds.sum = T do throw (IO.userError "benchmark signature rejected at WOTS")
+    let header := verifyHeader P layer tree CHAIN leaf
+    let nodes := ViewVerify.readNodes (sig.drop 4)
+    let beforeRecovery ← IO.monoNanosNow
+    let ends := recoverNodes header ds nodes
+    let beforeCompression ← IO.monoNanosNow
+    let pk := VerifyCompression.wotsAt P layer tree leaf ends
     let middle ← IO.monoNanosNow
     let header := verifyHeader P layer tree TREE 0
     let afterWots := rest.drop (4 + V * N)
@@ -85,19 +98,21 @@ private def samplePhases (input : Case) : IO (Array Nat) := do
     node := ViewVerify.climbPath header 0 leaf pk (afterWots.take (height*N))
     rest := afterWots.drop (height*N)
     let stop ← IO.monoNanosNow
+    recovery := recovery + (beforeCompression - beforeRecovery)
+    compression := compression + (middle - beforeCompression)
     wots := wots + (middle - time)
     climb := climb + (stop - middle)
   let t4 ← IO.monoNanosNow
   unless ViewVerify.rootMatches node root do throw (IO.userError "bad observed root")
   let t5 ← IO.monoNanosNow
-  return #[t1-t0, t2-t1, t3-t2, wots, climb, t5-t4]
+  return #[t1-t0, t2-t1, t3-t2, wots, climb, t5-t4, t3-beforeForsCompression, recovery, compression]
 
 private def phaseMedians (current : IO.Ref Case) : IO (Array Nat) := do
   let mut samples := #[]
   for j in [:56] do
     let result ← samplePhases (← current.get)
     if j ≥ 6 then samples := samples.push result
-  return (List.range 6).toArray.map fun phase ↦
+  return (List.range 9).toArray.map fun phase ↦
     ((samples.map (·[phase]!)).qsort (· < ·))[25]! / 1000
 
 private def median (current : IO.Ref Case) (verify : Spec.Bytes → Spec.Bytes → Spec.Bytes → Bool)
@@ -554,10 +569,11 @@ def main (args : List String) : IO Unit := do
   if args == ["--trees"] then return ← benchTrees
   if args == ["--fors"] then return ← benchFors
   if args == ["--leaves"] then return ← benchLeaves
-  let (file, enforce) ← match args with
-    | [file] => pure (file, false)
-    | [file, "--check"] => pure (file, true)
-    | _ => throw (IO.userError "usage: benchVerify (--recovery|--wots|--randomizer|--fors|--fors8|--sign|--tasks|--trees|--leaves|CORPUS [--check])")
+  let (file, enforce, profile) ← match args with
+    | [file] => pure (file, false, false)
+    | [file, "--profile"] => pure (file, false, true)
+    | [file, "--check"] => pure (file, true, false)
+    | _ => throw (IO.userError "usage: benchVerify (--recovery|--wots|--randomizer|--fors|--fors8|--sign|--tasks|--trees|--leaves|CORPUS [--check|--profile])")
   let mut cases := #[]
   for line in ← IO.FS.lines file do
     match parseCase line with
@@ -565,6 +581,16 @@ def main (args : List String) : IO Unit := do
     | .ok (some input) => cases := cases.push input
     | .ok none => pure ()
   unless !cases.isEmpty do throw (IO.userError "no valid signatures in the corpus")
+  if profile then
+    for (input, i) in cases.toList.zipIdx do
+      let current ← IO.mkRef input
+      let buffer := input.signature.toByteArray
+      let buffered ← median current (fun pk msg _ ↦ Fast.verifyBuffer pk msg buffer) 200
+      let fast ← median current Fast.verify 200
+      let s ← phaseMedians current
+      IO.println s!"case {i} (ns) buffered {buffered} list {fast}"
+      IO.println s!"  (μs) FORS {s[2]!} compression {s[6]!}, WOTS {s[3]!} recovery {s[7]!} compression {s[8]!}, climbs {s[4]!}, digest {s[1]!}, buffer {s[0]!}"
+    return
   let baseline ← scalarBaseline
   let _ ← chainBaseline
   let mut worst := 0

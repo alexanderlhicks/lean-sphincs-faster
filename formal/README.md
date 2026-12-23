@@ -784,6 +784,13 @@ single-block column times the reference algorithm with fast hashes. The
 `Fast.verifyBuffer` with the signature array prepared before timing. The
 `--check` budget still applies to the full list path.
 
+For a shorter comparison run `.lake/build/bin/benchVerify-native Tests/RunnerCorpus.jsonl --profile`.
+It skips the scalar calibration and reference algorithm. Each case reports the
+median of 200 buffered and 200 list verifications in nanoseconds after four warmups.
+Separate phase measurements in microseconds report FORS compression within FORS,
+and recovery and compression within WOTS. These nested times are already included in
+the phase totals. Both modes check the recovered root.
+
 #### Direct address packing and WOTS encoding
 
 The verifier [packs the seed and address](Fast/VerifyHeader.lean) into
