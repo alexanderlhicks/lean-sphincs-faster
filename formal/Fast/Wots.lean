@@ -53,13 +53,10 @@ def chainWith (header : Packed) (P : Bytes) (layer tree leaf chainIndex : Nat)
 def chain (P : Bytes) (layer tree leaf chainIndex : Nat) (value : Bytes) (start stop : Nat) : Bytes :=
   chainWith (chainHeader P layer tree leaf) P layer tree leaf chainIndex value start stop
 
-/-- Group the starting digits by their two high bits. Keep the chain address
-from the signature even when its evaluation is moved to another batch. -/
+/-- Use the same digit buckets and address order as the eight-way path. -/
 def recoverFour (header : Packed) (ds : List Nat) (values : List Node) : List Node :=
   let digits := ds.toArray
-  let chains := values.zipIdx.map fun (v, i) ↦
-    FastKeccak.Chain.mk i (digits[i]?.getD 0) v
-  FastKeccak.Chain.recover (withHeight header) chainStep Chain20.run (W - 1) (if ds.isEmpty then 0 else 2) 2 chains
+  Recover.runFour header (fun i ↦ digits[i]?.getD 0) (W - 1) values
 
 def recoverNodes (header : Packed) (ds : List Nat) (values : List Node) : List Node :=
   if Chain8.eightChains then

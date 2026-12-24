@@ -70,6 +70,13 @@ def group (xs : List Item) : List Item :=
 def scatter (out : Array Node) (ends : List Item) : Array Node :=
   ends.foldl (fun a x ↦ a.setIfInBounds x.2 x.1) out
 
+/-- Adjacent starts share more of the four-way suffix. Only the final
+incomplete group needs individual chains. -/
+def runFour (values : List Node) : List Node :=
+  let xs := group start values.zipIdx
+  let ends := mapInFours (single header start stop) (batch4 header start stop) xs
+  (scatter values.toArray ends).toList
+
 def run (values : List Node) : List Node :=
   let ends := batches header start stop (group start values.zipIdx)
   (scatter values.toArray ends).toList

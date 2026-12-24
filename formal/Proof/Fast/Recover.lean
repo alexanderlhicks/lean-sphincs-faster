@@ -123,11 +123,9 @@ private theorem scatter_get (out : Array Node) (ys : List Item) (i : Nat) (v : N
     · have ne : (v, i) ≠ x := fun e ↦ h (by rw [← e])
       simpa [h, ne] using hx
 
-theorem run_eq (xs : List Node) :
-    run header start stop xs = xs.zipIdx.map fun x ↦ (single header start stop x).1 := by
-  unfold run
-  dsimp only
-  rw [batches_eq]
+private theorem ordered_eq (xs : List Node) :
+    (scatter xs.toArray ((group start xs.zipIdx).map (single header start stop))).toList =
+      xs.zipIdx.map fun x ↦ (single header start stop x).1 := by
   let f := single header start stop
   have perm := (group_perm start xs.zipIdx).map f
   apply List.ext_getElem (by simp [scatter_size])
@@ -146,5 +144,17 @@ theorem run_eq (xs : List Node) :
   rw [List.mem_zipIdx_iff_getElem?, List.getElem?_eq_getElem h] at ha
   rw [Option.some.inj ha]
   rfl
+
+theorem runFour_eq (xs : List Node) :
+    runFour header start stop xs = xs.zipIdx.map fun x ↦ (single header start stop x).1 := by
+  unfold runFour
+  dsimp only
+  rw [mapInFours_eq _ _ (batch4_eq header start stop), ordered_eq]
+
+theorem run_eq (xs : List Node) :
+    run header start stop xs = xs.zipIdx.map fun x ↦ (single header start stop x).1 := by
+  unfold run
+  dsimp only
+  rw [batches_eq, ordered_eq]
 
 end leanSphincs.Fast.Recover
