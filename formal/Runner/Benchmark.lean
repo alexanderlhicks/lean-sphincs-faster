@@ -471,6 +471,10 @@ private def benchRecovery : IO Unit := do
   let values := nodes.take V
   for d in [:W + 1] do
     checkDigits (List.replicate V d) values
+    -- One whole batch with mixed starts. Vary when the last lane joins,
+    -- including starts at and beyond the endpoint.
+    checkDigits [0, d, d / 2, 0, d, 0, d / 2, 0] (values.take 8)
+  checkDigits [0, 1, 2, 3, 4, 5, 6, 2 ^ 32] (values.take 8)
   checkDigits [] values
   checkDigits [0, 15, 1, 16, 2 ^ 32] values
   -- Five copies sum to T, so each timed group requires 225 chain steps.
