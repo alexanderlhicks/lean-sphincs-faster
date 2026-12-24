@@ -284,28 +284,39 @@ malformed input, the shared decoder determines the error. The
 every parsed JSON value. Run `python3 scripts/check_verify_protocol.py` with
 either `--runner fast` or `--runner fast-native` to compare compiled replies.
 
-The verifier reads the 40 WOTS digits from the first 20 digest bytes.
-On AVX-512, [eight-way recovery](Fast/Recover.lean) places each chain in
-one of 16 lists by starting digit. It retains the original index for the
-hash address. Values above 15 go in the final list with their start intact.
-Each layer runs five batches of eight. An eight-way
-batch starts at the smallest digit in the batch and keeps the Keccak
-states interleaved. At each step a word mask selects the signature value
-for lanes that have yet to start, including those starting at that step.
-The final selection preserves a signature value with digit 15, which
-requires no hashing. Each endpoint goes directly into its original slot
-in an array. The proof shows that grouping preserves every chain and that
-each index receives exactly its scalar endpoint, independent of ties.
+The verifier reads 40 WOTS digits from the first 20 digest bytes.
+[Both recovery schedules](Fast/Recover.lean) group chains by starting
+digit in 16 buckets. Each chain keeps its original index for the hash
+address and its slot in the output array. Values above 15 go in the
+last bucket with their actual start intact.
 
-The [portable path](vendor/hashsig-tools/HashSigTools/Fast/Chains.lean)
-groups chains by the top two bits of the digit. It advances longer chains
-individually until all four have the same number of steps left. Key
-generation starts all chains at zero and skips grouping.
-The [eight-way proof](Proof/Fast/Recover.lean) and
-[four-way proof](vendor/hashsig-tools/HashSigTools/Proof/Chains.lean) cover
-arbitrary starting positions and incomplete batches. The
+On AVX-512, each layer runs five batches of eight. Each batch starts at
+its smallest digit. A mask selects each signature value through its first
+step. Once the last lane starts, the rest of the batch uses
+`Chain8.continue8` without further selections. A chain already at its
+endpoint keeps its signature value.
+
+[Four-way recovery](vendor/hashsig-tools/HashSigTools/Fast/Chains.lean)
+advances longer chains individually until all four have the same number
+of steps left. Grouping by the full digit lets consecutive groups of four
+span bucket boundaries. Across the 18 layers in the six valid fixtures,
+the mean number of scalar steps per layer fell from 73.7 to 20.6. The
+remaining steps run four at a time. Each layer still performs 225 chain
+steps in total. Key generation starts all chains at zero and skips grouping.
+
+The [recovery proof](Proof/Fast/Recover.lean) covers arbitrary starting
+positions, tied digits and incomplete batches. The
 [verifier proof](Proof/Fast/Wots.lean) shows that either schedule produces
-the same ordered endpoints as scalar recovery.
+the same ordered endpoints as scalar recovery. The compiled `--recovery`
+check also varies the final start of a mixed batch from 0 through 16
+and tests a start of 2^32.
+
+A local paired benchmark compared buffered verification with the recovery
+code at `032d73e`. The median time saving was 4.1% with eight lanes on
+AVX-512 and 7.4% with four lanes in the portable build. Both versions ran
+in the same process, alternating order for 300 timed calls per signature
+after 20 warmups. We paired the medians by signature, CPU and round
+(six fixtures, CPUs 4, 16, 22 and 25, three rounds). The host was shared.
 
 [Leaf generation](Fast/LeafBatch.lean) handles complete batches of eight
 leaves together, from SHAKE through WOTS compression. With 20-byte public
