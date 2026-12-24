@@ -54,7 +54,7 @@ private theorem decode_ok (src : ByteArray) (i : Nat) (out res : ByteArray)
   | case1 i out hi a b good ih =>
     rw [decode, dite_eq_left hi, ite_eq_left good] at h
     obtain ⟨cs, encoded, result⟩ := ih h
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at good
+    simp only [a, b, lookup_eq, Bool.and_eq_true, decide_eq_true_eq] at good
     have ha := (nibble_ok src[i] good.1).1
     have hb := (nibble_ok src[i+1] good.2).1
     refine ⟨asChar src[i] :: asChar src[i+1] :: cs, ?_, ?_⟩
@@ -64,11 +64,11 @@ private theorem decode_ok (src : ByteArray) (i : Nat) (out res : ByteArray)
       rw [List.flatMap_cons, List.flatMap_cons, ha, hb, encoded]
       rfl
     · rw [go_pair _ _ good.1 good.2]
-      simpa only [ByteArray.data_push, Array.toList_push, List.reverse_append, List.reverse_singleton,
+      simpa only [a, b, lookup_eq, ByteArray.data_push, Array.toList_push, List.reverse_append, List.reverse_singleton,
         List.cons_append, List.nil_append] using result
   | case2 i out hi a b bad =>
     rw [decode, dite_eq_left hi, ite_eq_right bad] at h
-    contradiction
+    cases h
   | case3 out hi =>
     rw [decode, dite_eq_right hi, ite_eq_left rfl, Option.some.injEq] at h
     subst res

@@ -10,10 +10,23 @@ a sentinel so the hot loop can validate two digits without boxing. -/
   else if 65 ≤ b && b ≤ 70 then b - 55
   else 255
 
+/-- Compute the 256 entries once from the same digit classifier used in the proof. -/
+private def table : ByteArray :=
+  ((List.finRange 256).map fun i ↦ nibble i.val.toUInt8).toByteArray
+
+private theorem table_size : table.size = 256 := by
+  simp [table]
+
+@[inline] def lookup (b : UInt8) : UInt8 :=
+  table[b.toNat]'(by rw [table_size]; exact b.toNat_lt)
+
+theorem lookup_eq (b : UInt8) : lookup b = nibble b := by
+  simp [lookup, table]
+
 def decode (src : @& ByteArray) (i : Nat) (out : ByteArray) : Option ByteArray :=
   if h : i + 1 < src.size then
-    let a := nibble src[i]
-    let b := nibble src[i + 1]
+    let a := lookup src[i]
+    let b := lookup src[i + 1]
     if a ≤ 15 && b ≤ 15 then
       decode src (i + 2) (out.push (16 * a + b))
     else none

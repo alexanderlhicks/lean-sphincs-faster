@@ -275,7 +275,9 @@ input. Call `Fast.verifyBuffer pk message signature` to reuse an existing
 verifier on arbitrary inputs.
 
 For a JSON `verify` request, the fast runner [decodes the signature](Runner/Fast/Hex.lean)
-directly into a byte buffer and calls `Fast.verifyBuffer`. The reference runner
+directly into a byte buffer and calls `Fast.verifyBuffer`. It builds a 256-byte
+table once from the hex digit classifier. The proof checks that the lookup
+agrees with the classifier on every input byte. The reference runner
 and trace requests retain the shared list decoder. If the fast decoder encounters
 malformed input, the shared decoder determines the error. The
 [request proof](Tests/Hex.lean) covers both verdicts and error messages for
@@ -825,6 +827,13 @@ FORS compression fell from 39 to 5.5 µs. WOTS chain recovery remained
 about 128 µs. On the same fixtures, leanVM bindings 0.26.0 took a median
 820.7 µs through the C ABI with inputs prepared before timing. These
 measurements exclude the JSON protocol and process startup.
+
+In a separate run, valid JSON requests to the persistent native runner took
+1,643 µs at `a164246`, 952 µs with buffered decoding and the new verifier
+at `0ae75a2`, and 849 µs with the digit table. This includes IPC and parsing.
+We rotated three warmed runners for 168 requests each per round, using the
+same six signatures. Across four rounds on each of the four CPUs, the median
+paired time reduction was 48.3% overall and 10.6% for the table alone.
 
 #### Historical verification measurements with 18-byte nodes
 
