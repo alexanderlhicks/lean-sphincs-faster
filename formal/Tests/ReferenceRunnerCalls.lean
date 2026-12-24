@@ -6,4 +6,5 @@ import graph does not even contain. -/
 
 open HashSigTools HashSigTools.Runner
 
-run_cmd CompiledCalls.check ``main [``Keccak.round] [`FastKeccak.permute, `FastKeccak.wideRounds]
+run_cmd CompiledCalls.check ``main [``Keccak.round] [`FastKeccak.permute, `FastKeccak.wideRounds,
+  `leanSphincs.Runner.Hex.decode, `leanSphincs.Fast.verifyBuffer]

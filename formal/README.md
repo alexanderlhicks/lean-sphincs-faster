@@ -274,6 +274,14 @@ input. Call `Fast.verifyBuffer pk message signature` to reuse an existing
 [equivalence proofs](Statements/Implementation.lean) against the reviewed
 verifier on arbitrary inputs.
 
+For a JSON `verify` request, the fast runner [decodes the signature](Runner/Fast/Hex.lean)
+directly into a byte buffer and calls `Fast.verifyBuffer`. The reference runner
+and trace requests retain the shared list decoder. If the fast decoder encounters
+malformed input, the shared decoder determines the error. The
+[request proof](Tests/Hex.lean) covers both verdicts and error messages for
+every parsed JSON value. Run `python3 scripts/check_verify_protocol.py` with
+either `--runner fast` or `--runner fast-native` to compare compiled replies.
+
 The verifier reads the 40 WOTS digits from the first 20 digest bytes.
 On AVX-512, [eight-way recovery](Fast/Recover.lean) places each chain in
 one of 16 lists by starting digit. It retains the original index for the
