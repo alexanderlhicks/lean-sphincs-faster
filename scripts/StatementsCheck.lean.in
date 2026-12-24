@@ -1,6 +1,7 @@
 import leanSphincs
 import Audit.Migration
 import Statements.QuantumSecurity
+import Tests.Hex
 
 /-!
 A check, not an assumption: this file adds no axiom and no declaration. It fails to build if a headline
@@ -248,6 +249,14 @@ example (key : Spec.SecretKey) (message : List UInt8) :
 example (pk message signature : List UInt8) :
     OracleComp.AllQueriesSatisfy (Spec.verify pk message signature) Spec.ForwardQueries.IsForward :=
   Implementation.verify_only_forward pk message signature
+
+/-! The JSON `verify` operation: the fast runner's decoder and verifier against the reference
+runner's, on every parsed request. -/
+example (request : Lean.Json) :
+    Runner.verifyRequest Runner.Hex.fromHexBuffer Fast.verifyBuffer request =
+      Runner.verifyRequest Runner.fromHex
+        (fun pk msg sig ↦ Id.run (Spec.Gen.verify Spec.concreteHashes pk msg sig)) request :=
+  Runner.Hex.verifyRequest_eq request
 
 end Implementation
 
