@@ -327,19 +327,10 @@ agree with mapping `wotsPkNode` over the indices in order. The
 [signing proof](Proof/Fast/Signing.lean) applies that result to both serial
 and parallel tree construction.
 
-Both lower WOTS trees have height five. [Signing](Fast/Signing.lean)
-uses the shared [tree builder](vendor/hashsig-tools/HashSigTools/Fast/Tree8.lean)
-to hash two batches of eight WOTS leaves directly into eight parents.
-It saves a sibling from each of the first two levels, then uses the
-general Merkle code on the final eight nodes. The prepared top tree
-still retains all its levels for subsequent signatures.
-
-The [leaf source](Fast/LeafSource.lean) passes the actual indices of each
-lower tree or parallel chunk to the batched generator.
-Its [proof](Proof/Fast/LeafSource.lean) and
-[shared tree proof](vendor/hashsig-tools/HashSigTools/Proof/Tree8.lean)
-feed into [`wotsOpening_eq`](Proof/Fast/Signing.lean), which proves that
-the root and authentication bytes agree with the complete tree.
+Both lower WOTS trees have height five. [Signing](Fast/Signing.lean) generates their 32 leaves
+eight at a time and builds the complete Merkle levels, then reads the opening from them.
+[`wotsOpening_eq`](Proof/Fast/Signing.lean) proves that the root and authentication bytes agree with
+the reference tree. The prepared top tree retains all its levels for subsequent signatures.
 
 For 20-byte public seeds, `wotsPkNode` uses a
 [packed SHAKE256 reader](vendor/hashsig-tools/HashSigTools/Fast/ShakeChains.lean).
@@ -359,25 +350,11 @@ The [proof](Proof/Fast/VerifyCompression.lean) checks both schedules against
 the [general compressor](Fast/Compression.lean), which handles other input
 sizes. The `--recovery` check exercises the exact sizes and adjacent lengths.
 
-[FORS signing](Fast/Fors.lean) squeezes eight independent SHAKE256 streams
-together. Ten rate blocks contain exactly 68 secrets of 20 bytes each.
-The reader unpacks 15 such groups directly from the states, then takes
-the first ten lanes of the next group for the final four secrets. Each tree
-has 1,024 secrets. Only the selected secret is serialized for its opening.
-The signer finishes each batch of eight trees before squeezing the next.
-Partial batches use the same layout with scalar SHAKE. The
-[FORS proof](Proof/Fast/Fors.lean) checks the stream order, tree numbers,
-leaf addresses and selected secret, including out-of-range indices.
-
-The [FORS tree builder](Fast/ForsTree.lean) hashes 16 leaves and immediately
-combines them into eight parents. At each of the first seven levels it saves
-the requested sibling and passes the parents to the next level in groups
-of four. Only the last eight nodes and their ancestors use the general
-array-based tree builder. This avoids storing 2,032 array entries per tree.
-The [tree opening proof](Proof/Fast/ForsTree.lean) establishes equality of
-the root and path for any sibling selection function. The
-[signing proof](Proof/Fast/Signing.lean) checks that collecting the openings
-in batches preserves the order of the roots and signature bytes.
+[FORS signing](Fast/Fors8.lean) opens eight trees at once, one tree per vector lane. The eight SHAKE256
+secret streams are squeezed together into rows of eight nodes, each level is hashed row by row, and only
+the selected secret and siblings are serialized. The seventeenth tree is split into eight subtrees of
+128 leaves that share the lanes. The [proof](Proof/Fast/Fors8.lean) reduces each lane to the opening of
+one tree, and the [signing proof](Proof/Fast/Signing.lean) checks the order of roots and signature bytes.
 
 [Merkle construction](Fast/Tree.lean) computes the address prefix and
 global index offset once per level for both FORS and WOTS trees. Full
@@ -458,275 +435,28 @@ pairs of rounds separate. The choice is fixed at build time. The native
 binaries on the test host used 256-bit and 512-bit vector rotates and
 ternary logic. Rebuild on each target machine and after source changes.
 
-### Earlier measurements
-
-The measurements in the following sections were taken on the 143-bit parameters (18-byte nodes,
-leanVM 0.23.0), before the port to the 160-bit specification. They record why each optimization
-was kept, not the current speed. Several of the paths they time are simplified for now, as
-described above, and the measurements have yet to be repeated.
-
-### AVX-512 register use in eight-way Keccak
-
-The [native builder](vendor/hashsig-tools/python/hashsig_tools/native.py)
-uses an LLVM SLP recursion limit of 20 and
-`-greedy-reverse-local-assignment` only for the fused AVX-512
-[`Eight` module](vendor/hashsig-tools/HashSigTools/Fast/Eight.lean).
-SLP groups scalar operations into vector instructions. With Lean 4.36.0
-on the test host, depth 20 kept all 232 fixed rotations in
-`Eight.eightRounds` at 512 bits. Giving shorter live ranges priority
-during register allocation then reduced spills. The allocator change
-alone gave no clear speedup.
-
-GNU `objdump -d -Mintel` showed 239 instructions referencing
-`ZMMWORD PTR [rsp` in the previous function and 141 in the new one.
-These are static counts across all branches, including allocation paths.
-The Lean definitions and proofs are unchanged. The proofs cover the
-permutation, while the tests check the compiled code.
-
-The following measurements compare HashSigTools `15b873a` with
-`64dd4af` on a shared AVX-512 VM. Times are medians across runs.
-Savings are the median percentage reduction within matched pairs, so
-they can differ from the ratio of the two medians.
-
-| Operation | Previous | Current | Paired savings | Current faster |
-| --- | ---: | ---: | ---: | ---: |
-| Standard key preparation | 54.80 ms | 50.83 ms | 6.10% | 44/48 |
-| Signing | 15.33 ms | 14.64 ms | 4.03% | 32/48 |
-| Eight-way WOTS recovery | 28.81 µs | 27.54 µs | 4.01% | 29/32 |
-| Buffered verification | 219.5 µs | 211.5 µs | 4.39% | 32/48 |
-
-We alternated warmed JSON runners on CPUs 10, 12, 13 and 14 for 12
-pairs per core after warm-up. Each runner prepared the standard key
-from the zero seed and signed messages with first byte 0–47 followed
-by bytes 1–35. All paired outputs matched. The recovery benchmark used
-`--recovery` on the same cores. For verification, each pair compared the
-same valid case from `Tests/RunnerCorpus.jsonl` in two `--check` runs,
-one per binary. We ran both orders on CPUs 10, 13, 16 and 25. Neither
-of these two benchmarks includes JSON processing in the timed region.
-
-### Scalar Keccak and address packing
-
-The portable and native builds share the same four-round scalar function.
-The native build lets LLVM use the host's rotate and AND-NOT instructions.
-Both builds [pack address words](vendor/hashsig-tools/HashSigTools/Fast/Chain20.lean)
-by converting to `UInt32` before extracting the four bytes. The
-[proof](vendor/hashsig-tools/HashSigTools/Proof/Chain20.lean) covers arbitrary
-natural numbers, including inputs above `2^32 − 1`. On the test host LLVM
-emitted `bswap` for the conversion to big-endian byte order.
-
-We alternated old and new native kernels in one process on each of CPUs
-4, 14, 19 and 25 of a shared x86-64 host. Each CPU ran 80 timed pairs of
-8,192 dependent calls after two warm-ups. Outputs matched after every batch.
-The table reports median thread CPU time per call and the median of
-`1 − new / old` across the 320 pairs. The previous native build tuned only
-the parallel kernels and used natural-number shifts for addresses.
-
-| Operation | Previous (ns) | Current (ns) | Paired reduction |
-| --- | ---: | ---: | ---: |
-| Scalar Keccak-f | 814 | 706 | 14.2% |
-| Scalar WOTS chain step | 863 | 764 | 12.1% |
-
-For full native verification we alternated the two `benchVerify-native`
-binaries for six rounds on each of CPUs 3, 12, 21 and 29. Across six valid
-fixtures the median of the 144 per-fixture timings fell from 699.5 to
-668.0 µs. The median paired reduction was 3.7%. Load varied across cores.
-On CPU 12 the median paired time rose by 3.4%, while the other three
-cores saw reductions of 4.8–7.0%. All runs passed `--check`.
-
-### WOTS leaf benchmark
+### Benchmarks
 
 ```sh
 PYTHONPATH=vendor/hashsig-tools/python python3 -m hashsig_tools.native --bench
-taskset -c 23 .lake/build/bin/benchVerify --leaves
-taskset -c 23 .lake/build/bin/benchVerify-native --leaves
-```
-
-The [benchmark](Runner/Benchmark.lean) checks all outputs against
-individual generation. The two eight-leaf implementations run in
-alternating order. The prepared version reuses all three address
-templates. Checks include counts 0–16, reordered and repeated indices,
-carries across the four index bytes, parallel chunks of nine, SHAKE
-inputs of 135–137 bytes and a 17-byte public seed. The table shows median
-microseconds for 32 leaves over 100 rounds after a warm-up.
-
-| CPU | Build | Individual | Eight | Prepared eight |
-| --- | --- | ---: | ---: | ---: |
-| 10 | Native | 2,849 | 2,485 | 1,780 |
-| 14 | Native | 3,417 | 3,275 | 2,258 |
-| 31 | Native | 2,815 | 2,395 | 1,798 |
-| 10 | Portable | 14,478 | 14,094 | 12,923 |
-| 14 | Portable | 14,331 | 14,163 | 12,826 |
-| 31 | Portable | 14,660 | 14,017 | 13,832 |
-
-### Lower WOTS tree benchmark
-
-```sh
-PYTHONPATH=vendor/hashsig-tools/python python3 -m hashsig_tools.native --bench
-taskset -c 11 .lake/build/bin/benchVerify --trees
-taskset -c 11 .lake/build/bin/benchVerify-native --trees
-```
-
-The [benchmark](Runner/Benchmark.lean) checks both lower layers at all
-32 leaf positions. It varies the tree address, alternates the order of
-the two builders and checks the root and all five siblings outside the
-timers. Separate tests check the packed input at the last eight 32-bit
-indices with 32-, 95-, 96- and 97-byte seeds.
-
-Wall-clock medians in milliseconds over 128 timed trees after a warm-up
-on a shared AVX-512 host follow. The full builder creates each header
-per leaf and stores all levels. The fused builder prepares all three
-templates once and keeps only the requested siblings from the wide levels.
-
-| CPU | Build | Full | Fused |
-| --- | --- | ---: | ---: |
-| 10 | Native | 2.45 | 1.90 |
-| 14 | Native | 2.47 | 1.89 |
-| 31 | Native | 2.49 | 1.93 |
-| 10 | Portable | 10.76 | 10.23 |
-| 14 | Portable | 10.99 | 10.41 |
-| 31 | Portable | 10.71 | 10.33 |
-
-For the warm-up tree, Lean counted 22,376 heartbeats for the full native
-builder and 9,462 for the fused version. The earlier fused native runner
-reused only the PRF input and counted 11,782. Heartbeats count allocation
-events without weighting them by object size.
-
-### FORS signing benchmark
-
-```sh
-PYTHONPATH=vendor/hashsig-tools/python python3 -m hashsig_tools.native --bench
-taskset -c 24 .lake/build/bin/benchVerify --fors
-taskset -c 24 .lake/build/bin/benchVerify-native --fors
-```
-
-The [benchmark](Runner/Benchmark.lean) checks every secret in 19 trees
-against the continuous lane reader with 135-, 136- and 137-byte inputs.
-It checks every opening in one 1,024-leaf tree plus index 1,024 against a
-precomputed tree. It also checks complete FORS results against the reference
-with fast hashes. After a warm-up, it alternates the full and fused signers
-for 40 tree addresses and compares both outputs outside the timers.
-
-Median time in milliseconds for 16 trees on a shared AVX-512 host follows.
-The full version holds all secret streams and builds every Merkle level
-as an array. The fused version is the current signer.
-
-| CPU | Portable full | Portable fused | Native full | Native fused |
-| --- | ---: | ---: | ---: | ---: |
-| 8 | 24.61 | 23.71 | 8.05 | 7.28 |
-| 20 | 24.23 | 23.55 | 8.06 | 7.04 |
-| 28 | 27.04 | 24.64 | 8.27 | 7.40 |
-
-For the warm-up address, Lean's heartbeat count fell from 159,668 to
-129,832 native and from 155,588 to 125,752 portable. This counter tracks
-allocation events. The process memory figures below include the runtime.
-
-### Randomizer benchmark
-
-```sh
-PYTHONPATH=vendor/hashsig-tools/python python3 -m hashsig_tools.native --bench
-taskset -c 28 .lake/build/bin/benchVerify --randomizer
-taskset -c 28 .lake/build/bin/benchVerify-native --randomizer
-```
-
-The [benchmark](Runner/Benchmark.lean) uses the standard-profile signing
-inputs below. After a warm-up it alternates the order of the scalar search
-with fast hashes and the batched search. It compares each randomizer,
-hypertree index and FORS index list outside the timers. The 96 messages
-required 25,534 logical attempts through the first success in each search.
-The batched path can evaluate additional candidates in the winning batch.
-
-Median time per search in microseconds on the shared AVX-512 host
-includes the final digest computation and excludes key preparation and
-the starting randomizer calculation.
-
-| CPU | Portable scalar | Portable batched | Native scalar | Native batched |
-| --- | ---: | ---: | ---: | ---: |
-| 19 | 5,487 | 228 | 5,941 | 121 |
-| 28 | 4,970 | 175 | 5,420 | 113 |
-| 31 | 4,820 | 183 | 5,067 | 125 |
-
-### WOTS signing benchmark
-
-```sh
-PYTHONPATH=vendor/hashsig-tools/python python3 -m hashsig_tools.native --bench
-taskset -c 25 .lake/build/bin/benchVerify --wots
-taskset -c 25 .lake/build/bin/benchVerify-native --wots
-```
-
-The [benchmark](Runner/Benchmark.lean) uses a standard-profile key from a
-zero seed and signs the integers 1 through 96 encoded as 18 big-endian
-bytes at layer 0, tree 257, leaf 31. These disposable inputs exercise the
-same WOTS key repeatedly for timing only. The counter search takes 166,651
-logical trials in total. The benchmark alternates the scalar and batched
-paths for generating chain values, including SHAKE and serialization, and
-compares all 648 output bytes outside the timers. It also checks zero and
-maximum digits, repeated lengths, short and long digit lists, unusual seed
-lengths and SHAKE inputs of 135, 136 and 137 bytes.
-
-Times below are medians in microseconds on the shared AVX-512 host.
-The counter column times the current search. The values columns use
-the same winning digits for both paths. Load varied between runs,
-especially on CPU 13.
-
-| CPU | Build | Counter | Scalar values | Batched values |
-| --- | --- | ---: | ---: | ---: |
-| 13 | Portable | 1,060 | 451 | 292 |
-| 13 | Native | 469 | 769 | 261 |
-| 16 | Portable | 991 | 395 | 269 |
-| 16 | Native | 224 | 376 | 129 |
-| 25 | Portable | 1,078 | 424 | 294 |
-| 25 | Native | 249 | 402 | 143 |
-
-### Key generation and signing benchmark
-
-The benchmark prepares a standard-profile key from a zero seed. The first message
-contains the 40 bytes 0 through 39. Each subsequent sample increments the first byte.
-
-```sh
-PYTHONPATH=vendor/hashsig-tools/python python3 -m hashsig_tools.native
 PYTHONPATH=vendor/hashsig-tools/python taskset -c 25 python3 -m hashsig_tools.benchmark sphincs \
   --runner .lake/build/bin/fast-native --runs 24 --keygens 9 --leanvm .lake/libleanvm.so
 ```
 
-We alternated the previous and current runners on CPUs 10, 14 and 31 of a
-shared AVX-512 host. Both versions already fused the lower WOTS trees and
-reused their SHAKE inputs. The current signer also reuses the chain and
-compression headers. Key generation now shares all three templates across
-batches. After a warm-up each runner generated 12 standard keys and signed
-96 messages per CPU. Public keys and signatures matched byte for byte.
+This prepares a standard-profile key and signs through a warmed runner, including the JSON round trip, and
+calls leanVM 0.25.0 through its C ABI on the same inputs. It checks that public keys and signatures match.
+Omit `--runner` for the portable build and `--leanvm` for Lean alone. Use an idle core.
 
-Times are pooled wall-clock medians in milliseconds. The last column
-reports the median of the individual reductions for each matching input
-and CPU, over 36 key generations or 288 signatures. The portable signing
-difference was small relative to run-to-run variation.
+`benchVerify` and `benchVerify-native` time single parts in process. Each mode also compares its results
+with an independent path, as listed in [Fast/README.md](Fast/README.md#what-the-fast-executable-trusts):
+`--leaves`, `--trees`, `--fors`, `--fors8`, `--randomizer`, `--wots`, `--recovery`, `--sign` and `--tasks`.
 
-| Operation | Build | Previous | Current | Median paired reduction |
-| --- | --- | ---: | ---: | ---: |
-| Standard key generation | Native | 84.20 | 62.68 | 24.60% |
-| Signing | Native | 15.89 | 15.54 | 3.97% |
-| Standard key generation | Portable | 361.78 | 347.78 | 6.31% |
-| Signing | Portable | 55.90 | 55.47 | 0.97% |
+`fast-native` on one core of a shared AVX-512 VM at about 2.1 GHz, December 2026:
 
-In the earlier FORS memory check on CPU 12 we alternated seven fresh processes
-per build and version. Each prepared one standard key and signed the first
-eight messages. Median peak RSS from Linux `/proc/PID/status` (`VmHWM`)
-fell from 72.4 to 70.5 MiB native and from 70.5 to 68.4 MiB portable.
-
-In separate comparisons with leanVM 0.23.0, the public key and all 24
-signatures matched byte for byte on both CPUs. The table shows medians
-in milliseconds for nine key generations and 24 signatures per CPU.
-Host load varied between runs. Compare implementations within each run.
-
-| Operation | Lean native CPU 7 | leanVM CPU 7 | Lean native CPU 25 | leanVM CPU 25 |
-| --- | ---: | ---: | ---: | ---: |
-| Standard key generation | 60.2 | 70.3 | 56.3 | 78.0 |
-| Signing | 13.9 | 83.3 | 15.7 | 83.8 |
-
-Omit `--runner` to measure the portable build.
-Use an available core and the leanVM library built above. Omit `--leanvm` for Lean
-alone or pass `--runner PATH` to time an earlier binary. The Lean timings include a JSON
-round trip to a warmed process. The script calls leanVM through its C ABI. These small
-samples are indicative. The native verification benchmark below times Lean without JSON.
+| Operation | Lean | leanVM 0.25.0 |
+| --- | ---: | ---: |
+| Standard key preparation | 50.5 ms | 82.6 ms |
+| Signing | 10.4 ms | 12.8 ms |
 
 ### Parallel standard key generation
 
@@ -753,20 +483,11 @@ warm-up, the two persistent runners alternate order. Times are median
 milliseconds per `prepare` including the JSON round trip. Speedup is the
 median of the paired serial-to-parallel ratios. Outside the timer, the
 script signs with each prepared key, compares both signatures and verifies
-the result. All keys and signatures matched on the shared AVX-512 VM.
+the result.
 
-| CPUs | Native serial / parallel | Speedup | Portable serial / parallel | Speedup |
-| ---: | ---: | ---: | ---: | ---: |
-| 1 | 51.35 / 55.61 | 0.91× | 309.42 / 317.83 | 0.96× |
-| 2 | 50.07 / 32.38 | 1.57× | — | — |
-| 4 | 49.63 / 21.14 | 2.35× | 322.20 / 90.18 | 3.64× |
-| 8 | 52.50 / 11.37 | 4.53× | 317.41 / 50.82 | 6.43× |
-| 16 | 51.17 / 7.17 | 7.08× | 322.24 / 31.79 | 10.19× |
-| 32 | 50.51 / 5.83 | 8.94× | 347.69 / 22.06 | 15.98× |
-
-Use the default on one CPU. At four CPUs and above, the parallel runner
-won every pair in both builds. A separate comparison with the previous
-native binary gave 49.95 ms versus 5.37 ms at 32 CPUs over 32 pairs.
+On a busy shared AVX-512 VM at the 160-bit parameters, `fast-native` prepared a key in a median of
+56.3 ms serially and 9.2 ms with `--parallel` on 16 CPUs (12 pairs). On one CPU the parallel mode is
+slower, so the default stays serial.
 
 ### Parallel signing
 
@@ -846,166 +567,12 @@ We rotated three warmed runners for 168 requests each per round, using the
 same six signatures. Across four rounds on each of the four CPUs, the median
 paired time reduction was 48.3% overall and 10.6% for the table alone.
 
-#### Historical verification measurements with 18-byte nodes
+### Earlier measurements
 
-The sections below describe the earlier 143-bit implementation. Their
-parameters, layouts and timings do not apply to the current verifier.
-
-##### Direct address packing and WOTS encoding
-
-The verifier [packs the seed and address](Fast/VerifyHeader.lean) into
-four lanes for the chain, tree and FORS hashes. The 64-bit tree index
-crosses the boundary between the third and fourth lanes. The
-[header proof](Proof/Fast/VerifyHeader.lean) checks that the result agrees
-with the byte encoder for arbitrary indices, including truncation of
-high bits. The compression functions reuse that layout with two zero
-address words.
-
-For each of the three WOTS encoding hashes, [verification](Fast/ViewVerify.lean)
-keeps the message in its two full lanes and 16-bit tail. The four counter
-bytes follow that tail in the same lane. The [encoding proof](Proof/Fast/ViewVerify.lean)
-checks the full padded block against the byte-based hash. The benchmark's
-`--recovery` checks exercise oversized addresses, high tree bits and
-nonstandard seed and counter lengths in both builds.
-
-We rotated the previous and updated native binaries and leanVM 0.23.0
-on CPUs 4, 16, 22 and 25 of a shared AVX-512 host, pinning one process
-to each core. We used five native rounds and three alternating portable
-rounds, with all six valid verification fixtures in each round. The table
-gives medians in µs over 120 native or 72 portable measurements. We
-calculated each reduction on matching CPU, round and signature before
-taking the median, so it can differ from the ratio of the two medians.
-
-| Verification | Previous | Direct packing | Paired reduction |
-| --- | ---: | ---: | ---: |
-| Native list | 330.0 | 272.5 | 19.1% |
-| Native buffer | 286.0 | 231.0 | 20.1% |
-| Portable list | 779.5 | 722.5 | 8.5% |
-| Portable buffer | 740.5 | 667.0 | 9.1% |
-
-Across the three layers, native WOTS time fell from 174.0 to 135.5 µs
-and path climbs from 33 to 23 µs. FORS fell from 62 to 57 µs. The leanVM
-median was 622.0 µs through its C ABI with inputs prepared before timing.
-Host load varied during the measurements.
-
-##### Packed verification and direct path reads
-
-The [digest reader](Fast/Digest.lean) extracts four ten-bit FORS indices
-from each group of five bytes. Its [proof](Proof/Fast/Digest.lean) relates
-all 16 indices to the specification's 160-bit integer. The
-[compressor](Fast/VerifyCompression.lean) packs the 16 FORS roots into
-three blocks and the 36 WOTS endpoints into six blocks, reusing the key
-generator's WOTS layout. The [compression proof](Proof/Fast/VerifyCompression.lean)
-covers both schedules and the fallback for unusual lengths.
-The [verifier](Fast/ViewVerify.lean) reads WOTS nodes and path siblings
-directly from signature spans. The [path proof](Proof/Fast/ViewVerify.lean)
-relates the running child index and sibling offset to the indexed fold.
-
-We timed all six valid verification fixtures on CPUs 4, 16, 22 and 25 of
-a shared AVX-512 host, with one process pinned to each core. We rotated
-the previous and updated native binaries with leanVM 0.23.0 over five
-rounds, then alternated the portable builds over three rounds. Each time
-below is the median in µs across 120 native or 72 portable measurements.
-Reductions are medians paired by CPU, round and signature.
-
-| Verification | Previous | Updated | Paired reduction |
-| --- | ---: | ---: | ---: |
-| Native list | 343.0 | 315.0 | 8.4% |
-| Native buffer | 308.5 | 271.5 | 11.3% |
-| Portable list | 723.0 | 685.0 | 4.7% |
-| Portable buffer | 681.0 | 651.0 | 3.9% |
-
-In the native phase measurements, the digest fell from 22 to 8 µs,
-the three climbs from 43 to 32 µs, and WOTS from 174 to 167.5 µs.
-FORS changed from 62 to 61 µs. The phase medians are timed separately.
-The leanVM median was 564.1 µs including the Python C ABI call, with
-inputs prepared before timing. These measurements exclude JSON and
-process startup.
-
-##### Earlier WOTS and FORS comparisons
-
-To compare both WOTS schedules directly, run the following after building both binaries.
-
-```sh
-taskset -c 11 .lake/build/bin/benchVerify --recovery
-taskset -c 11 .lake/build/bin/benchVerify-native --recovery
-```
-
-This check compares ordered endpoints with scalar recovery for lengths 0–44,
-tied starts, missing digits and out-of-range digits. It then alternates the
-two schedules for 100 timed rounds after warmup. Each round covers one layer
-of 36 chains with 200 steps in total. Before the grouping change below, eight-way
-recovery took 25–31% less time on four pinned cores in the AVX-512 build. Four-way recovery won on
-all four cores in the portable build. CI runs both checks without a timing
-threshold.
-
-In an earlier native comparison, changing WOTS recovery from four to
-eight lanes reduced the three-layer WOTS median from 327.5 to 222.0 µs
-and the full verification median from 595.0 to 521.5 µs. The paired
-reductions were 32.4% and 14.1% respectively.
-
-#### FORS traversal and node reads
-
-This earlier comparison kept the WOTS schedule fixed within each build.
-The previous verifier built lists of sibling spans and climbed four FORS
-paths at a time. The revised verifier read siblings by offset, walked eight
-paths together and checked bounds once per node.
-
-| Verifier | Full verification (µs) | FORS (µs) | Paired reduction in full time | Paired reduction in FORS time |
-| --- | ---: | ---: | ---: | ---: |
-| Previous native | 530.5 | 155.0 | — | — |
-| After FORS changes, native | 424.0 | 63.0 | 19.9% | 58.5% |
-| leanVM 0.23.0 | 578.2 | — | — | — |
-| Previous portable | 888.0 | 232.5 | — | — |
-| After FORS changes, portable | 796.0 | 148.0 | 11.0% | 35.9% |
-
-We rotated the two native builds and leanVM over six rounds on each of
-CPUs 4, 16, 22 and 25 on a shared AVX-512 host. The two portable builds
-alternated over three rounds per CPU in a separate run. Times are medians
-across the six valid signatures in `Tests/RunnerCorpus.jsonl`, giving 144
-measurements per native build and 72 per portable build. Each full
-measurement used four warmups and 60 timed calls. Lean phase measurements
-used six warmups and 50 timed calls in a separate pass. Percentages are
-medians of reductions paired by CPU, round and signature.
-
-The leanVM measurement called `lpq_sphincs_verify` through Python `ctypes`
-with the same input bytes. Full timings exclude JSON and process startup.
-Native Lean took 27.0% less time than leanVM in the median paired comparison.
-Load varied and the call boundaries differ, so treat this as a result for
-this host and corpus. All Lean builds passed the unchanged `--check` budget
-of three times the measured cost of 920 scalar permutations (`VERIFY` in `scripts/scheme.py`). Use an idle
-pinned core for this check.
-
-The `--fors` checks in both builds also test the verifier. They compare
-the node reader with the list reader for 18 starting offsets and lengths
-0–19, check recovery of 0–16 openings against scalar climbs, and recover
-the root of each of 41 signed FORS samples outside the signing timers.
-They also check the signature copy on 43 lengths, including every tail
-length and inputs up to twice the expected size.
-
-#### Single-pass input and WOTS grouping
-
-We repeated the comparison above with the FORS changes in both builds.
-The earlier build counted the signature bytes before copying them and
-used two merge sorts for eight-way WOTS recovery. Both new builds use
-the single-pass copy. Only the native AVX-512 build uses the 16 groups
-and direct endpoint writes. Portable WOTS recovery still runs four ways.
-
-| Run | Previous Lean (µs) | Lean list (µs) | Lean buffer (µs) | leanVM (µs) | Paired reduction for Lean list |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Native during build | 451.0 | 374.5 | 328.0 | 625.7 | 16.4% |
-| Native after build | 430.0 | 360.5 | 315.0 | 588.6 | 15.4% |
-| Portable | 871.0 | 831.0 | 802.5 | — | 5.2% |
-
-Each native run used the same six signatures, four pinned CPUs and six
-rounds per CPU. We reversed the rotation for the second run. Across all
-288 paired native measurements, the list verifier took 15.6% less time
-than the prior build. The buffer preparation phase fell from 61 to 36 µs
-and WOTS from 223.5 to 180 µs. Passing an existing byte array saved another
-11.0% relative to the list entry point. The portable comparison used 72
-pairs and varied more by core. The two Lean entry points ran in the same
-process with the list timed first. As above, the leanVM numbers include
-the Python C ABI call and exclude input preparation.
+The measurements for the 143-bit parameters (18-byte nodes, leanVM 0.23.0), with the experiments
+behind each optimization, are in
+[this file at `a164246`](https://github.com/alexanderlhicks/lean-sphincs-faster/blob/a164246357e26540b8cbf1a389c70dcc2c2cdcf0/formal/README.md#earlier-measurements).
+They do not describe the current code.
 
 ### Automated key generation
 
