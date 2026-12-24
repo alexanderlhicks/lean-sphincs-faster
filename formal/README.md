@@ -305,20 +305,14 @@ arbitrary starting positions and incomplete batches. The
 [verifier proof](Proof/Fast/Wots.lean) shows that either schedule produces
 the same ordered endpoints as scalar recovery.
 
-[Leaf generation](Fast/LeafBatch.lean) hands leaves to the tree builder
-in groups of eight for key generation and for the WOTS trees built during
-signing. Each leaf currently runs `wotsPkNode` on its own, which advances
-the leaf's 40 chains in five batches of eight on AVX-512 and ten batches of
-four elsewhere. The [batch proof](Proof/Fast/LeafBatch.lean) proves equality
-to mapping `wotsPkNode` over any list of indices in order. The
+[Leaf generation](Fast/LeafBatch.lean) handles complete batches of eight
+leaves together, from SHAKE through WOTS compression. With 20-byte public
+seeds and secret seeds shorter than 94 bytes, it reuses templates for the
+whole tree. Short batches and other seed lengths use `wotsPkNode`. The
+[batch proof](Proof/Fast/LeafBatch.lean) shows that the resulting leaves
+agree with mapping `wotsPkNode` over the indices in order. The
 [signing proof](Proof/Fast/Signing.lean) applies that result to both serial
 and parallel tree construction.
-
-For the 143-bit parameters, eight leaves shared SHAKE and compression
-blocks. With 20-byte nodes behind a 42-byte header, nodes no longer start
-on lane boundaries, so that layout and the shared `Leaf8` module wait for
-a new design. The same holds for packed WOTS and FORS-root compression,
-and for the verifier's packed address header, below.
 
 Both lower WOTS trees have height five. [Signing](Fast/Signing.lean)
 uses the shared [tree builder](vendor/hashsig-tools/HashSigTools/Fast/Tree8.lean)
@@ -343,9 +337,14 @@ without building an 800-byte list or a list of starting nodes. The
 covers groups spanning blocks and preserves the byte order and chain indices.
 Public seeds of lengths other than 20 bytes use the general byte path.
 
-[Compression](Fast/Compression.lean) of the 40 WOTS endpoints and the 17 FORS
-roots serializes the nodes and hashes the bytes. Its
-[proof](Proof/Fast/VerifyCompression.lean) relates the result to the addressed hash.
+[Verification compression](Fast/VerifyCompression.lean) packs pairs of
+20-byte nodes into five words, carrying two bytes from the 42-byte header
+through each pair. The 40 WOTS endpoints take six full blocks and a padded
+block. For the 17 FORS roots, the last root supplies two more words and
+leaves six bytes before padding. Both layouts share the first two blocks.
+The [proof](Proof/Fast/VerifyCompression.lean) checks both schedules against
+the [general compressor](Fast/Compression.lean), which handles other input
+sizes. The `--recovery` check exercises the exact sizes and adjacent lengths.
 
 [FORS signing](Fast/Fors.lean) squeezes eight independent SHAKE256 streams
 together. Ten rate blocks contain exactly 68 secrets of 20 bytes each.
@@ -799,7 +798,40 @@ Separate phase measurements in microseconds report FORS compression within FORS,
 and recovery and compression within WOTS. These nested times are already included in
 the phase totals. Both modes check the recovered root.
 
-#### Direct address packing and WOTS encoding
+#### Verification with 20-byte nodes
+
+The [address reader](Fast/VerifyHeader.lean) packs the 20-byte seed and
+14-byte address prefix into five lanes. The [proof](Proof/Fast/VerifyHeader.lean)
+covers arbitrary indices, including high bits discarded by the byte encoder.
+Both the address reader and the [compressor](Fast/VerifyCompression.lean)
+retain general paths for unexpected sizes.
+
+We compared the verifier at `a164246` with these changes using `--profile`.
+The baseline contains the profiling change from `c942061`. We rotated
+the binaries on CPUs 4, 16, 22 and 25 on a shared AVX-512 VM, one process
+per CPU, with six valid fixtures per round. Each row gives the median of
+the per-case medians in µs. The reduction is the median percentage change
+paired by CPU, round and signature. The machine was busy during the run.
+
+| Verification | Pairs | Baseline (µs) | Updated (µs) | Paired reduction |
+| --- | ---: | ---: | ---: | ---: |
+| Native buffer | 144 | 407.7 | 316.4 | 23.4% |
+| Native list | 144 | 486.8 | 378.1 | 22.3% |
+| Portable buffer | 96 | 1070.4 | 857.4 | 16.8% |
+| Portable list | 96 | 1084.9 | 918.5 | 14.6% |
+
+Across all three layers, native WOTS compression fell from 60 to 28 µs.
+FORS compression fell from 39 to 5.5 µs. WOTS chain recovery remained
+about 128 µs. On the same fixtures, leanVM bindings 0.26.0 took a median
+820.7 µs through the C ABI with inputs prepared before timing. These
+measurements exclude the JSON protocol and process startup.
+
+#### Historical verification measurements with 18-byte nodes
+
+The sections below describe the earlier 143-bit implementation. Their
+parameters, layouts and timings do not apply to the current verifier.
+
+##### Direct address packing and WOTS encoding
 
 The verifier [packs the seed and address](Fast/VerifyHeader.lean) into
 four lanes for the chain, tree and FORS hashes. The 64-bit tree index
@@ -836,7 +868,7 @@ and path climbs from 33 to 23 µs. FORS fell from 62 to 57 µs. The leanVM
 median was 622.0 µs through its C ABI with inputs prepared before timing.
 Host load varied during the measurements.
 
-#### Packed verification and direct path reads
+##### Packed verification and direct path reads
 
 The [digest reader](Fast/Digest.lean) extracts four ten-bit FORS indices
 from each group of five bytes. Its [proof](Proof/Fast/Digest.lean) relates
@@ -870,7 +902,7 @@ The leanVM median was 564.1 µs including the Python C ABI call, with
 inputs prepared before timing. These measurements exclude JSON and
 process startup.
 
-#### Earlier WOTS and FORS comparisons
+##### Earlier WOTS and FORS comparisons
 
 To compare both WOTS schedules directly, run the following after building both binaries.
 

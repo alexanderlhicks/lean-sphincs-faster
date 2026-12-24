@@ -426,10 +426,29 @@ private def checkHeaders : IO Unit := do
         let expected := Fast.digits P 2 tree leaf (Fast.writeNode message) counter
         unless actual == expected do throw (IO.userError "WOTS encoding hash mismatch")
 
+/-- Compare the fixed layouts and both fallbacks with the shared sponge.
+Use all the high bits of each node to exercise the 32-bit truncation. -/
+private def checkCompression : IO Unit := do
+  let nodes : List Fast.Node := (List.range (V + 1)).map fun i ↦
+    ⟨i.toUInt64 * 0x123456789abcdef, i.toUInt64 * 0xfedcba9876543210,
+     0xfedcba9876543210 + i.toUInt64 * 0x1234567⟩
+  let tree := 2^64 + 0xdeadbeef76543210
+  let leaf := 2^32 + 0x89abcdef
+  for size in [N - 1, N, N + 1] do
+    let P := (List.range size).map fun i ↦ (31 * i + 127).toUInt8
+    for n in [0, K - 1, K, K + 1, V - 1, V, V + 1] do
+      let xs := nodes.take n
+      let w := VerifyCompression.wotsAt P 2 tree leaf xs
+      let f := VerifyCompression.forsAt P tree leaf xs
+      unless writeNode w == writeNode (Fast.compress P (adrs 2 tree WOTS_PK leaf) xs) &&
+             writeNode f == writeNode (Fast.compress P (adrs 0 tree FORS_ROOTS leaf) xs) do
+        throw (IO.userError s!"compression mismatch for {n} nodes, seed size {size}")
+
 /-- Compare every addressed endpoint, including partial batches, inactive
 lanes, tied starts and missing digits. Exercise both kernels on every host. -/
 private def benchRecovery : IO Unit := do
   checkHeaders
+  checkCompression
   let header := Fast.chainHeader ((List.range N).map Nat.toUInt8) 2 257 31
   let nodes : List Fast.Node := (List.range (V + 8)).map fun i ↦
     ⟨i.toUInt64 * 0x123456789abcdef, (131 * i + 71).toUInt64, (17 * i + 5).toUInt64⟩
