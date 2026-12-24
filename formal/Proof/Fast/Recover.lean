@@ -33,19 +33,42 @@ private theorem suffix_succ (i n : Nat) (t : Packed) (x : Nat × Node) (v : Node
       Nat.max_eq_left (show x.1 ≤ i by omega), Nat.add_sub_cancel_left, Nat.add_sub_cancel_left,
       List.range'_succ, List.foldl_cons]
 
+private theorem loop_done (ts : Eight.Wide) (inputs : Eight (Nat × Node)) (i n : Nat)
+    (w : Eight.Wide) (h : max (latest inputs.lo) (latest inputs.hi) < i) :
+    loop ts inputs i n w = Chain8.continue8 ts w i n := by
+  have sel : inputs.zipWith (select i) (Chain8.digests w) = Chain8.digests w := by
+    simp only [latest, Nat.max_lt] at h
+    obtain ⟨⟨⟨a,b⟩,⟨c,d⟩⟩,⟨⟨e,f⟩,⟨g,k⟩⟩⟩ := h
+    simp only [Eight.zipWith, Four.zipWith, select_eq, Nat.not_le.mpr a, Nat.not_le.mpr b,
+      Nat.not_le.mpr c, Nat.not_le.mpr d, Nat.not_le.mpr e, Nat.not_le.mpr f,
+      Nat.not_le.mpr g, Nat.not_le.mpr k, ite_false]
+  cases n with
+  | zero => exact sel
+  | succ n => simp only [loop, loopUntil, sel, ite_eq_left (Nat.le_of_lt h), Chain8.continue8]
+
+private theorem loop_succ (ts : Eight.Wide) (inputs : Eight (Nat × Node)) (i n : Nat)
+    (w : Eight.Wide) :
+    loop ts inputs i (n + 1) w =
+      loop ts inputs (i + 1) n
+        (Chain8.nextState ts (inputs.zipWith (select i) (Chain8.digests w)) i) := by
+  rw [loop, loopUntil]
+  split
+  · exact (loop_done _ _ _ _ _ (by omega)).symm
+  · rfl
+
 private theorem loop_eq (ts : Eight Packed) (inputs : Eight (Nat × Node)) (i n : Nat)
     (w : Eight.Wide) :
     loop (Eight.interleave ts) inputs i n w =
       ts.zipWith (suffix i n) (inputs.zipWith Prod.mk (Chain8.digests w)) := by
   induction n generalizing i w with
-  | zero => simp only [loop, Eight.zipWith, Four.zipWith, suffix_zero]
+  | zero => simp only [loop, loopUntil, Eight.zipWith, Four.zipWith, suffix_zero]
   | succ n ih =>
     have step (vs : Eight Node) : Chain8.digests (Chain8.nextState (Eight.interleave ts) vs i) =
         ts.zipWith (fun t v ↦ chainStep t v i) vs := by
       change Chain8.run ts vs i 1 = _
       rw [Chain8.run_eq]
       rfl
-    simp only [loop, ih, step, Eight.zipWith, Four.zipWith, suffix_succ]
+    simp only [loop_succ, ih, step, Eight.zipWith, Four.zipWith, suffix_succ]
 
 variable (header : Packed) (start : Nat → Nat) (stop : Nat)
 
@@ -87,6 +110,13 @@ private theorem bucket_perm (bs : Array (List Item)) (x : Item) (i : Nat) (hi : 
   rw [← ef]
   exact List.perm_middle
 
+private theorem prepend_buckets (bs : List (List Item)) (acc : List Item) :
+    bs.foldl (fun ys xs ↦ xs.reverseAux ys) acc = bs.flatten.reverse ++ acc := by
+  induction bs generalizing acc with
+  | nil => rfl
+  | cons xs bs ih => rw [List.foldl_cons, ih, List.flatten_cons, List.reverse_append,
+      List.append_assoc, List.reverseAux_eq]
+
 private theorem group_perm (xs : List Item) : (group start xs).Perm xs := by
   let put := fun (bs : Array (List Item)) (x : Item) ↦
     bs.modify (min (start x.2) 15) (x :: ·)
@@ -99,7 +129,11 @@ private theorem group_perm (xs : List Item) : (group start xs).Perm xs := by
       apply (ih (put bs x) (by simp [put, h])).trans
       apply (List.Perm.append_left xs (bucket_perm bs x _ (by omega))).trans
       exact List.perm_middle
-  simpa [group, put] using aux (Array.replicate 16 []) (by simp)
+  unfold group
+  dsimp only
+  rw [prepend_buckets, List.append_nil]
+  apply (List.reverse_perm _).trans
+  simpa [put] using aux (Array.replicate 16 []) (by simp)
 
 private theorem scatter_size (out : Array Node) (ys : List Item) :
     (scatter out ys).size = out.size := by
@@ -123,11 +157,9 @@ private theorem scatter_get (out : Array Node) (ys : List Item) (i : Nat) (v : N
     · have ne : (v, i) ≠ x := fun e ↦ h (by rw [← e])
       simpa [h, ne] using hx
 
-theorem run_eq (xs : List Node) :
-    run header start stop xs = xs.zipIdx.map fun x ↦ (single header start stop x).1 := by
-  unfold run
-  dsimp only
-  rw [batches_eq]
+private theorem ordered_eq (xs : List Node) :
+    (scatter xs.toArray ((group start xs.zipIdx).map (single header start stop))).toList =
+      xs.zipIdx.map fun x ↦ (single header start stop x).1 := by
   let f := single header start stop
   have perm := (group_perm start xs.zipIdx).map f
   apply List.ext_getElem (by simp [scatter_size])
@@ -146,5 +178,17 @@ theorem run_eq (xs : List Node) :
   rw [List.mem_zipIdx_iff_getElem?, List.getElem?_eq_getElem h] at ha
   rw [Option.some.inj ha]
   rfl
+
+theorem runFour_eq (xs : List Node) :
+    runFour header start stop xs = xs.zipIdx.map fun x ↦ (single header start stop x).1 := by
+  unfold runFour
+  dsimp only
+  rw [mapInFours_eq _ _ (batch4_eq header start stop), ordered_eq]
+
+theorem run_eq (xs : List Node) :
+    run header start stop xs = xs.zipIdx.map fun x ↦ (single header start stop x).1 := by
+  unfold run
+  dsimp only
+  rw [batches_eq, ordered_eq]
 
 end leanSphincs.Fast.Recover

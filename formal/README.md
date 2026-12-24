@@ -274,43 +274,58 @@ input. Call `Fast.verifyBuffer pk message signature` to reuse an existing
 [equivalence proofs](Statements/Implementation.lean) against the reviewed
 verifier on arbitrary inputs.
 
-The verifier reads the 40 WOTS digits from the first 20 digest bytes.
-On AVX-512, [eight-way recovery](Fast/Recover.lean) places each chain in
-one of 16 lists by starting digit. It retains the original index for the
-hash address. Values above 15 go in the final list with their start intact.
-Each layer runs five batches of eight. An eight-way
-batch starts at the smallest digit in the batch and keeps the Keccak
-states interleaved. At each step a word mask selects the signature value
-for lanes that have yet to start, including those starting at that step.
-The final selection preserves a signature value with digit 15, which
-requires no hashing. Each endpoint goes directly into its original slot
-in an array. The proof shows that grouping preserves every chain and that
-each index receives exactly its scalar endpoint, independent of ties.
+For a JSON `verify` request, the fast runner [decodes the signature](Runner/Fast/Hex.lean)
+directly into a byte buffer and calls `Fast.verifyBuffer`. It builds a 256-byte
+table once from the hex digit classifier. The proof checks that the lookup
+agrees with the classifier on every input byte. The reference runner
+and trace requests retain the shared list decoder. If the fast decoder encounters
+malformed input, the shared decoder determines the error. The
+[request proof](Tests/Hex.lean) covers both verdicts and error messages for
+every parsed JSON value. Run `python3 scripts/check_verify_protocol.py` with
+either `--runner fast` or `--runner fast-native` to compare compiled replies.
 
-The [portable path](vendor/hashsig-tools/HashSigTools/Fast/Chains.lean)
-groups chains by the top two bits of the digit. It advances longer chains
-individually until all four have the same number of steps left. Key
-generation starts all chains at zero and skips grouping.
-The [eight-way proof](Proof/Fast/Recover.lean) and
-[four-way proof](vendor/hashsig-tools/HashSigTools/Proof/Chains.lean) cover
-arbitrary starting positions and incomplete batches. The
+The verifier reads 40 WOTS digits from the first 20 digest bytes.
+[Both recovery schedules](Fast/Recover.lean) group chains by starting
+digit in 16 buckets. Each chain keeps its original index for the hash
+address and its slot in the output array. Values above 15 go in the
+last bucket with their actual start intact.
+
+On AVX-512, each layer runs five batches of eight. Each batch starts at
+its smallest digit. A mask selects each signature value through its first
+step. Once the last lane starts, the rest of the batch uses
+`Chain8.continue8` without further selections. A chain already at its
+endpoint keeps its signature value.
+
+[Four-way recovery](vendor/hashsig-tools/HashSigTools/Fast/Chains.lean)
+advances longer chains individually until all four have the same number
+of steps left. Grouping by the full digit lets consecutive groups of four
+span bucket boundaries. Across the 18 layers in the six valid fixtures,
+the mean number of scalar steps per layer fell from 73.7 to 20.6. The
+remaining steps run four at a time. Each layer still performs 225 chain
+steps in total. Key generation starts all chains at zero and skips grouping.
+
+The [recovery proof](Proof/Fast/Recover.lean) covers arbitrary starting
+positions, tied digits and incomplete batches. The
 [verifier proof](Proof/Fast/Wots.lean) shows that either schedule produces
-the same ordered endpoints as scalar recovery.
+the same ordered endpoints as scalar recovery. The compiled `--recovery`
+check also varies the final start of a mixed batch from 0 through 16
+and tests a start of 2^32.
 
-[Leaf generation](Fast/LeafBatch.lean) hands leaves to the tree builder
-in groups of eight for key generation and for the WOTS trees built during
-signing. Each leaf currently runs `wotsPkNode` on its own, which advances
-the leaf's 40 chains in five batches of eight on AVX-512 and ten batches of
-four elsewhere. The [batch proof](Proof/Fast/LeafBatch.lean) proves equality
-to mapping `wotsPkNode` over any list of indices in order. The
+A local paired benchmark compared buffered verification with the recovery
+code at `032d73e`. The median time saving was 4.1% with eight lanes on
+AVX-512 and 7.4% with four lanes in the portable build. Both versions ran
+in the same process, alternating order for 300 timed calls per signature
+after 20 warmups. We paired the medians by signature, CPU and round
+(six fixtures, CPUs 4, 16, 22 and 25, three rounds). The host was shared.
+
+[Leaf generation](Fast/LeafBatch.lean) handles complete batches of eight
+leaves together, from SHAKE through WOTS compression. With 20-byte public
+seeds and secret seeds shorter than 94 bytes, it reuses templates for the
+whole tree. Short batches and other seed lengths use `wotsPkNode`. The
+[batch proof](Proof/Fast/LeafBatch.lean) shows that the resulting leaves
+agree with mapping `wotsPkNode` over the indices in order. The
 [signing proof](Proof/Fast/Signing.lean) applies that result to both serial
 and parallel tree construction.
-
-For the 143-bit parameters, eight leaves shared SHAKE and compression
-blocks. With 20-byte nodes behind a 42-byte header, nodes no longer start
-on lane boundaries, so that layout and the shared `Leaf8` module wait for
-a new design. The same holds for packed WOTS and FORS-root compression,
-and for the verifier's packed address header, below.
 
 Both lower WOTS trees have height five. [Signing](Fast/Signing.lean)
 uses the shared [tree builder](vendor/hashsig-tools/HashSigTools/Fast/Tree8.lean)
@@ -335,9 +350,14 @@ without building an 800-byte list or a list of starting nodes. The
 covers groups spanning blocks and preserves the byte order and chain indices.
 Public seeds of lengths other than 20 bytes use the general byte path.
 
-[Compression](Fast/Compression.lean) of the 40 WOTS endpoints and the 17 FORS
-roots serializes the nodes and hashes the bytes. Its
-[proof](Proof/Fast/VerifyCompression.lean) relates the result to the addressed hash.
+[Verification compression](Fast/VerifyCompression.lean) packs pairs of
+20-byte nodes into five words, carrying two bytes from the 42-byte header
+through each pair. The 40 WOTS endpoints take six full blocks and a padded
+block. For the 17 FORS roots, the last root supplies two more words and
+leaves six bytes before padding. Both layouts share the first two blocks.
+The [proof](Proof/Fast/VerifyCompression.lean) checks both schedules against
+the [general compressor](Fast/Compression.lean), which handles other input
+sizes. The `--recovery` check exercises the exact sizes and adjacent lengths.
 
 [FORS signing](Fast/Fors.lean) squeezes eight independent SHAKE256 streams
 together. Ten rate blocks contain exactly 68 secrets of 20 bytes each.
@@ -784,7 +804,54 @@ single-block column times the reference algorithm with fast hashes. The
 `Fast.verifyBuffer` with the signature array prepared before timing. The
 `--check` budget still applies to the full list path.
 
-#### Direct address packing and WOTS encoding
+For a shorter comparison run `.lake/build/bin/benchVerify-native Tests/RunnerCorpus.jsonl --profile`.
+It skips the scalar calibration and reference algorithm. Each case reports the
+median of 200 buffered and 200 list verifications in nanoseconds after four warmups.
+Separate phase measurements in microseconds report FORS compression within FORS,
+and recovery and compression within WOTS. These nested times are already included in
+the phase totals. Both modes check the recovered root.
+
+#### Verification with 20-byte nodes
+
+The [address reader](Fast/VerifyHeader.lean) packs the 20-byte seed and
+14-byte address prefix into five lanes. The [proof](Proof/Fast/VerifyHeader.lean)
+covers arbitrary indices, including high bits discarded by the byte encoder.
+Both the address reader and the [compressor](Fast/VerifyCompression.lean)
+retain general paths for unexpected sizes.
+
+We compared the verifier at `a164246` with these changes using `--profile`.
+The baseline contains the profiling change from `c942061`. We rotated
+the binaries on CPUs 4, 16, 22 and 25 on a shared AVX-512 VM, one process
+per CPU, with six valid fixtures per round. Each row gives the median of
+the per-case medians in µs. The reduction is the median percentage change
+paired by CPU, round and signature. The machine was busy during the run.
+
+| Verification | Pairs | Baseline (µs) | Updated (µs) | Paired reduction |
+| --- | ---: | ---: | ---: | ---: |
+| Native buffer | 144 | 407.7 | 316.4 | 23.4% |
+| Native list | 144 | 486.8 | 378.1 | 22.3% |
+| Portable buffer | 96 | 1070.4 | 857.4 | 16.8% |
+| Portable list | 96 | 1084.9 | 918.5 | 14.6% |
+
+Across all three layers, native WOTS compression fell from 60 to 28 µs.
+FORS compression fell from 39 to 5.5 µs. WOTS chain recovery remained
+about 128 µs. On the same fixtures, leanVM bindings 0.26.0 took a median
+820.7 µs through the C ABI with inputs prepared before timing. These
+measurements exclude the JSON protocol and process startup.
+
+In a separate run, valid JSON requests to the persistent native runner took
+1,643 µs at `a164246`, 952 µs with buffered decoding and the new verifier
+at `0ae75a2`, and 849 µs with the digit table. This includes IPC and parsing.
+We rotated three warmed runners for 168 requests each per round, using the
+same six signatures. Across four rounds on each of the four CPUs, the median
+paired time reduction was 48.3% overall and 10.6% for the table alone.
+
+#### Historical verification measurements with 18-byte nodes
+
+The sections below describe the earlier 143-bit implementation. Their
+parameters, layouts and timings do not apply to the current verifier.
+
+##### Direct address packing and WOTS encoding
 
 The verifier [packs the seed and address](Fast/VerifyHeader.lean) into
 four lanes for the chain, tree and FORS hashes. The 64-bit tree index
@@ -821,7 +888,7 @@ and path climbs from 33 to 23 µs. FORS fell from 62 to 57 µs. The leanVM
 median was 622.0 µs through its C ABI with inputs prepared before timing.
 Host load varied during the measurements.
 
-#### Packed verification and direct path reads
+##### Packed verification and direct path reads
 
 The [digest reader](Fast/Digest.lean) extracts four ten-bit FORS indices
 from each group of five bytes. Its [proof](Proof/Fast/Digest.lean) relates
@@ -855,7 +922,7 @@ The leanVM median was 564.1 µs including the Python C ABI call, with
 inputs prepared before timing. These measurements exclude JSON and
 process startup.
 
-#### Earlier WOTS and FORS comparisons
+##### Earlier WOTS and FORS comparisons
 
 To compare both WOTS schedules directly, run the following after building both binaries.
 

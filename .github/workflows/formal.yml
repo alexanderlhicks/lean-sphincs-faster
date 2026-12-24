@@ -27,6 +27,7 @@ jobs:
           python3 scripts/check_audit_copy.py
           python3 scripts/check_runners.py --corpus Tests/RunnerCorpus.jsonl --standard-signing --max-rss-mib 128 --max-startup-ms 1000
           python3 scripts/check_runners.py --corpus Tests/SigningSearches.jsonl
+          python3 scripts/check_verify_protocol.py
       - name: Replay the CPU-specific build
         working-directory: formal
         run: |
@@ -46,6 +47,7 @@ jobs:
           .lake/build/bin/benchVerify-native --wots
           python3 scripts/check_runners.py --runner fast-native --fast-only --corpus Tests/RunnerCorpus.jsonl --standard-signing
           python3 scripts/check_runners.py --runner fast-native --fast-only --corpus Tests/SigningSearches.jsonl
+          python3 scripts/check_verify_protocol.py --runner fast-native
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

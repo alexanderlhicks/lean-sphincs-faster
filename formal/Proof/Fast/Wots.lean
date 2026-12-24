@@ -112,8 +112,7 @@ theorem recoverNodes_eq (header : Packed) (ds : List Nat) (values : List Node) :
   split
   · simp only [Recover.run_eq, List.getD_eq_getElem?_getD, List.getElem?_toArray]
     rfl
-  · simp only [recoverFour, FastKeccak.Chain.recover_eq _ _ _ Chain20.run_eq, List.map_map,
-      Function.comp_def, List.getD_eq_getElem?_getD, List.getElem?_toArray]
+  · simp only [recoverFour, Recover.runFour_eq, List.getD_eq_getElem?_getD, List.getElem?_toArray]
     rfl
 
 theorem chunks_starts (input : Bytes) (groups : Nat) :

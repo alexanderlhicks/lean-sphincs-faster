@@ -7,14 +7,27 @@ open Lean Spec HashSigTools.Runner.Protocol
 
 export HashSigTools.Runner.Protocol (fromHex toHex)
 
-structure Operations (Key : Type) where
+structure Operations (Key Signature : Type) where
   hashes : Hashes Id
-  verify : Bytes → Bytes → Bytes → Bool
+  signatureFromHex : String → Except String Signature
+  verify : Bytes → Bytes → Signature → Bool
   prepare : Bytes → Nat → Bytes × Key
   sign : Key → Bytes → Option Bytes
   randomizer : SecretKey → Bytes → Nat → Nat → Option (Bytes × Nat × List Nat)
   wotsCounter : Bytes → Nat → Nat → Nat → Bytes → Nat → Nat → Option (Nat × List Nat)
   verifyTrace : Option (Bytes → Bytes → Bytes → Bool → Json) := none
+
+def verificationInputWith {σ : Type} (decode : String → Except String σ)
+    (request : Json) : Except String (Bytes × Bytes × σ) := do
+  let pk ← bytes request "pk"
+  let message ← bytes request "message"
+  let signature ← decode (← request.getObjValAs? String "signature")
+  pure (pk, message, signature)
+
+def verifyRequest {σ : Type} (decode : String → Except String σ)
+    (verify : Bytes → Bytes → σ → Bool) (request : Json) : Except String Bool := do
+  let (pk, message, signature) ← verificationInputWith decode request
+  pure (verify pk message signature)
 
 private def profile (request : Json) : Except String Profile := do
   match ← request.getObjValAs? String "profile" with
@@ -22,7 +35,7 @@ private def profile (request : Json) : Except String Profile := do
   | "automated" => pure .automated
   | _ => throw "unknown profile"
 
-private def request {Key : Type} (ops : Operations Key) (keys : Array Key) (line : String) :
+private def request {Key Signature : Type} (ops : Operations Key Signature) (keys : Array Key) (line : String) :
     Except String (Json × Array Key) := do
   let input ← Json.parse line
   match ← input.getObjValAs? String "op" with
@@ -34,10 +47,8 @@ private def request {Key : Type} (ops : Operations Key) (keys : Array Key) (line
     let length ← input.getObjValAs? Nat "size"
     pure (toJson (toHex (Id.run (ops.hashes.shake256 data length))), keys)
   | "verify" =>
-    let pk ← bytes input "pk"
-    let message ← bytes input "message"
-    let signature ← bytes input "signature"
-    pure (toJson (ops.verify pk message signature), keys)
+    let accepted ← verifyRequest ops.signatureFromHex ops.verify input
+    pure (toJson accepted, keys)
   | "verifyTrace" =>
     let some trace := ops.verifyTrace | throw "trace is available in the reference runner"
     let pk ← bytes input "pk"
@@ -82,7 +93,7 @@ private def request {Key : Type} (ops : Operations Key) (keys : Array Key) (line
     pure (toJson ((ops.sign key message).map toHex), keys)
   | _ => throw "unknown operation"
 
-def run {Key : Type} (ops : Operations Key) : IO Unit :=
+def run {Key Signature : Type} (ops : Operations Key Signature) : IO Unit :=
   HashSigTools.Runner.Protocol.run (request ops) #[]
 
 end leanSphincs.Runner
